@@ -459,8 +459,11 @@ SVG_DATA_URI = (
 _ESCAPED_APP_NAME = html.escape(APP_NAME, quote=True)
 
 _HUE_STYLE = (
-    f"""  svg:has([id$="clip0_6153_71"]) {{
-    filter: hue-rotate({PWA_HUE_SHIFT:g}deg);
+    f"""  svg:has([id$="clip0_6153_71"]) g[mask*="mask0_6153_71"] {{
+    display: none;
+  }}
+  svg:has([id$="clip0_6153_71"]) > g > path {{
+    fill: {_FAVICON_FILL};
   }}
   [data-testid="app-icon-new-conversation-button"] svg {{
     color: {_FAVICON_FILL};
