@@ -23,6 +23,9 @@ LISTEN_PORT = int(os.environ.get("PORT", "4400"))
 HUB_SERVICE = os.environ.get("AGY_HUB_SERVICE", "agy-hub.service")
 PWA_LABEL = os.environ.get("AGY_PWA_LABEL", "").strip()
 PWA_HUE_SHIFT = float(os.environ.get("AGY_PWA_HUE_SHIFT", "0") or "0") % 360.0
+PWA_LOGO_STYLE = os.environ.get("AGY_PWA_LOGO_STYLE", "flat").strip().lower()
+if PWA_LOGO_STYLE not in ("flat", "gradient"):
+    PWA_LOGO_STYLE = "flat"
 APP_NAME = PWA_LABEL or "Antigravity"
 APP_DESCRIPTION = (
     f"{PWA_LABEL} Agent Platform" if PWA_LABEL else "Antigravity Agent Platform"
@@ -458,20 +461,29 @@ SVG_DATA_URI = (
 )
 _ESCAPED_APP_NAME = html.escape(APP_NAME, quote=True)
 
-_HUE_STYLE = (
-    f"""  svg:has([id$="clip0_6153_71"]) g[mask*="mask0_6153_71"] {{
+if PWA_LOGO_STYLE == "flat":
+    _HUE_STYLE = f"""  svg:has([id$="clip0_6153_71"]) g[mask*="mask0_6153_71"] {{
     display: none;
   }}
   svg:has([id$="clip0_6153_71"]) > g > path {{
     fill: {_FAVICON_FILL};
   }}
-  [data-testid="app-icon-new-conversation-button"] svg {{
+"""
+else:
+    _HUE_STYLE = (
+        f"""  svg:has([id$="clip0_6153_71"]) {{
+    filter: hue-rotate({PWA_HUE_SHIFT:g}deg);
+  }}
+"""
+        if PWA_HUE_SHIFT != 0
+        else ""
+    )
+
+if PWA_HUE_SHIFT != 0:
+    _HUE_STYLE += f"""  [data-testid="app-icon-new-conversation-button"] svg {{
     color: {_FAVICON_FILL};
   }}
 """
-    if PWA_HUE_SHIFT != 0
-    else ""
-)
 
 HEAD_INJECTION = f"""<meta name="pwa-adapter" content="agy-hub-proxy" />
 <meta name="application-name" content="{_ESCAPED_APP_NAME}" />
