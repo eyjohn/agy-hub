@@ -1,0 +1,19 @@
+[Unit]
+Description=Antigravity Hub PWA Adapter
+After=network.target agy-hub.service
+Wants=agy-hub.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/git/agy-hub/agy-hub-proxy.py
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="TARGET_PORT=4401"
+Environment="PORT=4400"
+Environment="AGY_HUB_SERVICE=agy-hub.service"
+# Optional per-host overrides (AGY_PWA_LABEL, AGY_PWA_HUE_SHIFT):
+EnvironmentFile=-%h/.config/agy-hub-pwa/config.env
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

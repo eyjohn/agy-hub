@@ -1,0 +1,4 @@
+_scratch/
+__pycache__/
+*.py[cod]
+.ruff_cache/

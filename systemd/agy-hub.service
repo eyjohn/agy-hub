@@ -1,0 +1,17 @@
+[Unit]
+Description=Antigravity (agy) Web Hub
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="TERM=unknown"
+Environment="SSH_TTY=1"
+ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do getent hosts daily-cloudcode-pa.googleapis.com >/dev/null 2>&1 && exit 0; sleep 1; done; exit 0'
+ExecStart=%h/.local/bin/agy --hub --hub-port 4401 --app_data_dir=antigravity
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
