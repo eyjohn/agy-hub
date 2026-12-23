@@ -28,9 +28,9 @@ APP_DESCRIPTION = (
     f"{PWA_LABEL} Agent Platform" if PWA_LABEL else "Antigravity Agent Platform"
 )
 _ICON_VERSION = (
-    "2"
+    "3"
     if PWA_HUE_SHIFT == 0
-    else f"2-h{PWA_HUE_SHIFT:g}"
+    else f"3-h{PWA_HUE_SHIFT:g}"
 )
 
 _csrf_lock = threading.Lock()
