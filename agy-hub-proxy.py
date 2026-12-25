@@ -23,6 +23,13 @@ LISTEN_PORT = int(os.environ.get("PORT", "4400"))
 HUB_SERVICE = os.environ.get("AGY_HUB_SERVICE", "agy-hub.service")
 PWA_LABEL = os.environ.get("AGY_PWA_LABEL", "").strip()
 PWA_HUE_SHIFT = float(os.environ.get("AGY_PWA_HUE_SHIFT", "0") or "0") % 360.0
+_raw_icon_color = os.environ.get("AGY_PWA_ICON_COLOR", "").strip()
+PWA_ICON_COLOR = (
+    _raw_icon_color.upper()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", _raw_icon_color)
+    else ""
+)
+PWA_FILTER = os.environ.get("AGY_PWA_FILTER", "").strip()
 PWA_LOGO_STYLE = os.environ.get("AGY_PWA_LOGO_STYLE", "flat").strip().lower()
 if PWA_LOGO_STYLE not in ("flat", "gradient"):
     PWA_LOGO_STYLE = "flat"
@@ -30,11 +37,14 @@ APP_NAME = PWA_LABEL or "Antigravity"
 APP_DESCRIPTION = (
     f"{PWA_LABEL} Agent Platform" if PWA_LABEL else "Antigravity Agent Platform"
 )
-_ICON_VERSION = (
-    "3"
-    if PWA_HUE_SHIFT == 0
-    else f"3-h{PWA_HUE_SHIFT:g}"
-)
+_ver_parts = ["4"]
+if PWA_ICON_COLOR:
+    _ver_parts.append(f"c{PWA_ICON_COLOR[1:].lower()}")
+elif PWA_HUE_SHIFT != 0:
+    _ver_parts.append(f"h{PWA_HUE_SHIFT:g}")
+if PWA_LOGO_STYLE != "flat":
+    _ver_parts.append(PWA_LOGO_STYLE)
+_ICON_VERSION = "-".join(_ver_parts)
 
 _csrf_lock = threading.Lock()
 _csrf_cache: dict[str, str | None] = {"pid": None, "session_token": None}
@@ -345,8 +355,143 @@ _icon_cache: dict[str, bytes] = {}
 _icon_cache_lock = threading.Lock()
 
 
+def _parse_hex_rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def recolor_png(data: bytes, hex_color: str) -> bytes:
+    """Recolor a flat-color 8-bit RGB/RGBA non-interlaced PNG to hex_color."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return data
+    tr, tg, tb = _parse_hex_rgb(hex_color)
+    pos = 8
+    width = height = bit_depth = color_type = interlace = 0
+    idat_parts: list[bytes] = []
+    chunks_before: list[tuple[bytes, bytes]] = []
+    chunks_after: list[tuple[bytes, bytes]] = []
+    seen_idat = False
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        ctype = data[pos + 4 : pos + 8]
+        cdata = data[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            width, height, bit_depth, color_type, _, _, interlace = struct.unpack(
+                ">IIBBBBB", cdata
+            )
+            if bit_depth != 8 or color_type not in (2, 6) or interlace != 0:
+                return data
+            chunks_before.append((ctype, cdata))
+        elif ctype == b"IDAT":
+            seen_idat = True
+            idat_parts.append(cdata)
+        elif ctype == b"IEND":
+            break
+        elif not seen_idat:
+            chunks_before.append((ctype, cdata))
+        else:
+            chunks_after.append((ctype, cdata))
+    if not idat_parts:
+        return data
+
+    bpp = 4 if color_type == 6 else 3
+    stride = width * bpp
+    raw = zlib.decompress(b"".join(idat_parts))
+    rows = bytearray(height * stride)
+    src_pos = 0
+    for y in range(height):
+        flt = raw[src_pos]
+        src_pos += 1
+        row_start = y * stride
+        prev_start = row_start - stride
+        for x in range(stride):
+            v = raw[src_pos + x]
+            a = rows[row_start + x - bpp] if x >= bpp else 0
+            b = rows[prev_start + x] if y > 0 else 0
+            c = rows[prev_start + x - bpp] if (y > 0 and x >= bpp) else 0
+            if flt == 0:
+                rows[row_start + x] = v
+            elif flt == 1:
+                rows[row_start + x] = (v + a) & 0xFF
+            elif flt == 2:
+                rows[row_start + x] = (v + b) & 0xFF
+            elif flt == 3:
+                rows[row_start + x] = (v + ((a + b) >> 1)) & 0xFF
+            elif flt == 4:
+                rows[row_start + x] = (v + _paeth(a, b, c)) & 0xFF
+            else:
+                return data
+        src_pos += stride
+
+    for i in range(0, len(rows), bpp):
+        r, g, b = rows[i], rows[i + 1], rows[i + 2]
+        if bpp == 4 and rows[i + 3] == 0:
+            continue
+        hi = max(r, g, b)
+        lo = min(r, g, b)
+        chroma = hi - lo
+        if chroma <= 6:
+            continue
+        # Preserve smooth anti-aliased edge blending against dark bg
+        if bpp == 4 and rows[i + 3] < 255:
+            rows[i], rows[i + 1], rows[i + 2] = tr, tg, tb
+        else:
+            t = min(1.0, chroma / 178.0)
+            br, bg, bb = 14, 14, 17
+            rows[i] = min(255, round(br + (tr - br) * t))
+            rows[i + 1] = min(255, round(bg + (tg - bg) * t))
+            rows[i + 2] = min(255, round(bb + (tb - bb) * t))
+
+    filtered = bytearray()
+    for y in range(height):
+        filtered.append(0)
+        start = y * stride
+        filtered.extend(rows[start : start + stride])
+
+    def _pack_chunk(ctype: bytes, cdata: bytes) -> bytes:
+        crc = zlib.crc32(ctype + cdata) & 0xFFFFFFFF
+        return struct.pack(">I", len(cdata)) + ctype + cdata + struct.pack(">I", crc)
+
+    out = bytearray(b"\x89PNG\r\n\x1a\n")
+    for ctype, cdata in chunks_before:
+        out.extend(_pack_chunk(ctype, cdata))
+    out.extend(_pack_chunk(b"IDAT", zlib.compress(bytes(filtered), 6)))
+    for ctype, cdata in chunks_after:
+        out.extend(_pack_chunk(ctype, cdata))
+    out.extend(_pack_chunk(b"IEND", b""))
+    return bytes(out)
+
+
+def recolor_ico(data: bytes, hex_color: str) -> bytes:
+    if len(data) < 6:
+        return data
+    reserved, typ, count = struct.unpack("<HHH", data[:6])
+    if reserved != 0 or typ != 1 or count == 0:
+        return data
+    header_end = 6 + count * 16
+    if len(data) < header_end:
+        return data
+    entries: list[bytes] = []
+    payloads: list[bytes] = []
+    offset = header_end
+    for i in range(count):
+        e = data[6 + i * 16 : 6 + (i + 1) * 16]
+        size, old_off = struct.unpack("<II", e[8:16])
+        img = data[old_off : old_off + size]
+        if img.startswith(b"\x89PNG\r\n\x1a\n"):
+            img = recolor_png(img, hex_color)
+        entries.append(e[:8] + struct.pack("<II", len(img), offset))
+        payloads.append(img)
+        offset += len(img)
+    return data[:6] + b"".join(entries) + b"".join(payloads)
+
+
 def load_icon_bytes(file_path: str, ext: str) -> bytes:
-    if PWA_HUE_SHIFT == 0 or ext not in (".svg", ".png", ".ico"):
+    is_gradient_logo = os.path.basename(file_path) == "logo.png"
+    use_hex = bool(PWA_ICON_COLOR) and not is_gradient_logo
+    use_hue = (PWA_HUE_SHIFT != 0) and not use_hex
+    if (not use_hex and not use_hue) or ext not in (".svg", ".png", ".ico"):
         with open(file_path, "rb") as f:
             return f.read()
     with _icon_cache_lock:
@@ -356,13 +501,15 @@ def load_icon_bytes(file_path: str, ext: str) -> bytes:
     with open(file_path, "rb") as f:
         raw = f.read()
     if ext == ".svg":
-        out = shift_svg_hue(raw.decode("utf-8", errors="ignore"), PWA_HUE_SHIFT).encode(
-            "utf-8"
-        )
+        text = raw.decode("utf-8", errors="ignore")
+        if use_hex:
+            out = re.sub(r"#[0-9a-fA-F]{6}", PWA_ICON_COLOR, text).encode("utf-8")
+        else:
+            out = shift_svg_hue(text, PWA_HUE_SHIFT).encode("utf-8")
     elif ext == ".png":
-        out = shift_png_hue(raw, PWA_HUE_SHIFT)
+        out = recolor_png(raw, PWA_ICON_COLOR) if use_hex else shift_png_hue(raw, PWA_HUE_SHIFT)
     elif ext == ".ico":
-        out = shift_ico_hue(raw, PWA_HUE_SHIFT)
+        out = recolor_ico(raw, PWA_ICON_COLOR) if use_hex else shift_ico_hue(raw, PWA_HUE_SHIFT)
     else:
         out = raw
     with _icon_cache_lock:
@@ -451,7 +598,9 @@ self.addEventListener('fetch', (event) => {
 """
 
 _FAVICON_FILL = (
-    shift_svg_hue("#4285F4", PWA_HUE_SHIFT) if PWA_HUE_SHIFT != 0 else "#4285F4"
+    PWA_ICON_COLOR
+    if PWA_ICON_COLOR
+    else (shift_svg_hue("#4285F4", PWA_HUE_SHIFT) if PWA_HUE_SHIFT != 0 else "#4285F4")
 )
 _FAVICON_FILL_ENC = _FAVICON_FILL.replace("#", "%23")
 SVG_DATA_URI = (
@@ -461,6 +610,9 @@ SVG_DATA_URI = (
 )
 _ESCAPED_APP_NAME = html.escape(APP_NAME, quote=True)
 
+_ACTIVE_FILTER = PWA_FILTER or (
+    f"hue-rotate({PWA_HUE_SHIFT:g}deg)" if PWA_HUE_SHIFT != 0 else ""
+)
 if PWA_LOGO_STYLE == "flat":
     _HUE_STYLE = f"""  svg:has([id$="clip0_6153_71"]) g[mask*="mask0_6153_71"] {{
     display: none;
@@ -472,14 +624,14 @@ if PWA_LOGO_STYLE == "flat":
 else:
     _HUE_STYLE = (
         f"""  svg:has([id$="clip0_6153_71"]) {{
-    filter: hue-rotate({PWA_HUE_SHIFT:g}deg);
+    filter: {_ACTIVE_FILTER};
   }}
 """
-        if PWA_HUE_SHIFT != 0
+        if _ACTIVE_FILTER
         else ""
     )
 
-if PWA_HUE_SHIFT != 0:
+if PWA_ICON_COLOR or PWA_HUE_SHIFT != 0:
     _HUE_STYLE += f"""  [data-testid="app-icon-new-conversation-button"] svg {{
     color: {_FAVICON_FILL};
   }}

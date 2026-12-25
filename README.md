@@ -9,7 +9,7 @@ Minimal Antigravity (`agy` v1.6.2+) Web Hub + PWA Adapter setup for this headles
   - Waits briefly for `daily-cloudcode-pa.googleapis.com` DNS before starting.
 - `agy-hub-proxy.service` — Pure-stdlib Python PWA adapter (`agy-hub-proxy.py`) on `0.0.0.0:4400` → `127.0.0.1:4401`.
   - Injects PWA manifest, service worker, and icons (`assets/icons/` / `~/.config/agy-hub-pwa/icons/`).
-  - Supports per-host customization via `~/.config/agy-hub-pwa/config.env` (or env vars): `AGY_PWA_LABEL` (manifest `name`/`short_name`/`description`, `<title>`, Apple/app meta tags), `AGY_PWA_HUE_SHIFT` (degrees `0`–`360`, pure-stdlib hue rotation for SVG/PNG/ICO icons and favicon), and `AGY_PWA_LOGO_STYLE` (`flat` default or `gradient` for in-app header logo).
+  - Supports per-host customization via `~/.config/agy-hub-pwa/config.env` (or env vars): `AGY_PWA_LABEL` (manifest `name`/`short_name`/`description`, `<title>`, Apple/app meta tags), `AGY_PWA_ICON_COLOR` (exact `#RRGGBB` override for flat icons/favicon), `AGY_PWA_HUE_SHIFT` (degrees `0`–`360`, fallback hue rotation for icons), `AGY_PWA_FILTER` (CSS filter override for in-app gradient logo, e.g. `hue-rotate(270deg) saturate(0.8) brightness(1.2)`), and `AGY_PWA_LOGO_STYLE` (`flat` default or `gradient` for in-app header logo).
   - Mints `sessionToken` from `#t=<token>` in `journalctl --user -u agy-hub.service` and injects it into HTML.
   - Rewrites `Host: localhost` and `Origin: http://localhost:4401` for reverse proxies / WebSockets.
 
