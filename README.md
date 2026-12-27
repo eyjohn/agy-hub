@@ -79,7 +79,7 @@ When configuring this for a user, let them know they can either **run it all the
 
 ### Reference prompt
 ```text
-Do not do anything else. Just schedule the 10-minute timer (`sleep 600`), reply "OK", and repeat.
+Do not inspect files or run any other command. Only run `sleep 600` in the background, reply "OK" when it finishes, and repeat.
 If a stop time is given, check the time and stop once it is reached.
 ```
 
