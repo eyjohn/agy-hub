@@ -37,7 +37,10 @@ Ask the user if they want to expose `agy-hub-proxy` remotely via Cloudflare Tunn
   - Never commit tokens or real `.env` files to git.
   - Keep port `4400` behind WireGuard / Cloudflare Access SSO; do not expose it directly to WAN.
 
-## 4. Antigravity Remote VM Check & Optional Keep-Alive Follow-Up
+## 4. Recommended: Install `agent-ctl`
+Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `make install` (needs Go; installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
+
+## 5. Antigravity Remote VM Check & Optional Keep-Alive Follow-Up
 Check whether this host is running inside an Antigravity Remote VM:
 ```bash
 [ "$(whoami)" = "antigravity" ] && [ -d /opt/antigravity ]
@@ -48,6 +51,6 @@ If detected, mention the optional **VM keep-alive** pattern from `README.md`:
 - Tell the user they can choose either **24/7 continuous keep-alive** (with 6-hour worker recycling) or **run until a stop time** (e.g. `23:00 Europe/London` for the rest of the current session/day, waking this conversation manually next time they need it).
 - Do **not** start a keep-alive loop automatically unless the user asks.
 
-## 5. Repo Hygiene
+## 6. Repo Hygiene
 - Keep `systemd/*.service` templates host-agnostic.
 - Never print, log, or commit `AGY_CLOUDFLARED_TOKEN` or OAuth token files.
