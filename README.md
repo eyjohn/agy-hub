@@ -91,25 +91,26 @@ When configuring this for a user, let them know they can either **run it all the
 - **Runner:** Isolated subagent sharing this VM (e.g., `invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`)
 - **Start time (optional):** Set in the **Automations / Schedules** UI (e.g., daily at `07:00`)
 
-### Reference prompts
+### Reference prompts (copy-paste into the conversation hosting `agy-hub`)
+Paste one of these into the **same conversation** whose VM hosts `agy-hub`. The parent agent delegates the loop to an isolated `flash_lite` polling subagent and stops immediately—eliminating main-chat clutter and parent/cross-session wakes.
 
 **Always on (forever):**
 ```text
-Do not inspect files, do not run ls, and do not send any messages to the parent agent.
-Your ONLY job is to keep this VM awake forever on a 4-minute warm-cache cadence:
-1. Run `sleep 240` as a background command (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`) using `run_command` with `Cwd: "/home/antigravity"`.
-2. Stop calling tools until the background command finishes and wakes you up.
-3. When it finishes, reply with just "OK" and immediately start the next `sleep 240` background command.
-4. Repeat forever. Never exit cleanly and never call `send_message`.
+Delegate VM keep-alive to an isolated `flash_lite` subagent (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Timer (4m)"`) and then stop calling tools (do not poll it).
+Give the subagent these exact instructions:
+- Do not inspect files, do not run `ls`, and never call `send_message`.
+- Never exit cleanly (exiting wakes the parent).
+- Loop forever on a 4-minute warm-cache cadence: run `sleep 240` in the background (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`, `Cwd: "/home/antigravity"`), stop calling tools until it finishes, reply with just "OK", and immediately start the next `sleep 240`.
 ```
 
-**With a stop time (e.g. `23:00 Europe/London`; set the start time in the Automations UI):**
+**With a stop time (e.g. `23:00 Europe/London`; set any daily start time in the Automations UI):**
 ```text
-Do not inspect files, do not run ls, and do not send any messages to the parent agent.
-Only check the current time (e.g. `TZ=Europe/London date +%H:%M`): if it is at or after 23:00, stop immediately.
-Otherwise run `sleep 240` as a background command (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`), wait until it finishes, reply with just "OK", and repeat.
+Delegate VM keep-alive to an isolated `flash_lite` subagent (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Timer (4m)"`) and then stop calling tools (do not poll it).
+Give the subagent these exact instructions:
+- Do not inspect files, do not run `ls`, and never call `send_message`.
+- Check the current time (e.g. `TZ=Europe/London date +%H:%M`): if it is at or after 23:00, reply "Stopped at 23:00" and exit; otherwise run `sleep 240` in the background (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`, `Cwd: "/home/antigravity"`), stop calling tools until it finishes, reply with just "OK", and repeat.
 ```
 
-> Configure a daily start trigger directly in Antigravity's **Automations / Schedules** UI if you want scheduled start/stop windows; otherwise launch the `flash_lite` subagent directly inside the conversation hosting `agy-hub`.
+> **Note on wakes:** Keeping `send_message` disabled and never exiting in forever mode eliminates all parent/cross-session wakes during normal operation (the subagent only wakes the parent if it errors, or when a configured stop time is reached). Configure a daily start trigger in Antigravity's **Automations / Schedules** UI if you want scheduled start/stop windows; otherwise paste the prompt directly into the conversation hosting `agy-hub`.
 
 
