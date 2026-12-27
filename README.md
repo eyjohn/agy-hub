@@ -2,6 +2,13 @@
 
 Minimal Antigravity (`agy` v1.6.2+) Web Hub + PWA Adapter setup for this headless Linux VM.
 
+## Quick Start (Copy-Paste Prompt)
+On a fresh host (or an unbound remote session starting in `~`), paste this prompt into your agent:
+
+```text
+Clone https://github.com/eyjohn/agy-hub.git to ~/git/agy-hub (if not already present), read AGENTS.md, and walk me through setting up agy-hub on this host.
+```
+
 ## Architecture
 - `agy-hub.service` — `agy --hub --hub-port 4401 --app_data_dir=antigravity` (`~/.gemini/antigravity/`).
   - Uses `SSH_TTY=1` for file-backed OAuth tokens (no desktop keyring dependency).
