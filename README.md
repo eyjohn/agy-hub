@@ -78,11 +78,11 @@ This section is **Antigravity Remote VM–specific** (unlike the general Cloudfl
 
 ### Prompt template
 ```text
-Keep this Antigravity Remote VM awake on a 10-minute interval between 07:00 and 23:00 (user-defined timezone, e.g. Europe/London).
-Use a shell command (`sleep 600`) for each 10-minute wait (the built-in `/schedule` tool is not available on Remote).
-1. Check the current local time.
-2. If it is at or after 23:00 (terminal time), stop immediately and do not run another wait.
-3. Otherwise, run `sleep 600` (no code changes or extra work), reply with just "OK", and repeat until 23:00.
+Wake up and reply with just "OK" every 10 minutes using `sleep 600`.
+Optionally honor a timezone and stop time:
+1. Check the current time (in the specified timezone, if provided).
+2. If a stop time is set and has been reached, stop immediately and do not run another `sleep`.
+3. Otherwise, run `sleep 600`, reply with just "OK", and repeat.
 ```
 
 > Configure the daily start trigger directly in Antigravity's **Automations / Schedules** UI (using `flash_lite`); it cannot be created automatically from inside the VM session.
