@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import struct
 import subprocess
 import threading
@@ -37,6 +38,10 @@ APP_NAME = PWA_LABEL or "Antigravity"
 APP_DESCRIPTION = (
     f"{PWA_LABEL} Agent Platform" if PWA_LABEL else "Antigravity Agent Platform"
 )
+CLOUDFLARED_TOKEN = (
+    os.environ.get("AGY_CLOUDFLARED_TOKEN") or os.environ.get("TUNNEL_TOKEN") or ""
+).strip()
+CLOUDFLARED_BIN = os.environ.get("AGY_CLOUDFLARED_BIN", "").strip()
 _ver_parts = ["4"]
 if PWA_ICON_COLOR:
     _ver_parts.append(f"c{PWA_ICON_COLOR[1:].lower()}")
@@ -969,16 +974,65 @@ async def handle_client(client_reader, client_writer):
         await close_writer(client_writer)
 
 
+def _resolve_cloudflared_bin() -> str | None:
+    if CLOUDFLARED_BIN:
+        return CLOUDFLARED_BIN if os.path.isfile(CLOUDFLARED_BIN) and os.access(CLOUDFLARED_BIN, os.X_OK) else None
+    found = shutil.which("cloudflared")
+    if found:
+        return found
+    local_bin = os.path.expanduser("~/.local/bin/cloudflared")
+    if os.path.isfile(local_bin) and os.access(local_bin, os.X_OK):
+        return local_bin
+    return None
+
+
+async def supervise_cloudflared():
+    bin_path = _resolve_cloudflared_bin()
+    if not bin_path:
+        logger.warning(
+            "AGY_CLOUDFLARED_TOKEN/TUNNEL_TOKEN is set, but cloudflared binary was not found (checked AGY_CLOUDFLARED_BIN, PATH, ~/.local/bin/cloudflared)."
+        )
+        return
+
+    env = os.environ.copy()
+    env["TUNNEL_TOKEN"] = CLOUDFLARED_TOKEN
+    # Keep token off child argv; cloudflared reads TUNNEL_TOKEN from env.
+    while True:
+        logger.info("Starting bundled cloudflared tunnel (bin=%s)", bin_path)
+        proc = await asyncio.create_subprocess_exec(bin_path, "tunnel", "run", env=env)
+        try:
+            rc = await proc.wait()
+            logger.warning("Bundled cloudflared exited with code %s; restarting in 5s", rc)
+        except asyncio.CancelledError:
+            if proc.returncode is None:
+                logger.info("Stopping bundled cloudflared tunnel")
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+            raise
+        await asyncio.sleep(5)
+
+
 async def main():
     server = await asyncio.start_server(handle_client, "0.0.0.0", LISTEN_PORT)
     logger.info(
-        "Antigravity Hub PWA Adapter listening on 0.0.0.0:%d (label=%r, hue_shift=%.1f)",
+        "Antigravity Hub PWA Adapter listening on 0.0.0.0:%d (label=%r, hue_shift=%.1f, cloudflared=%s)",
         LISTEN_PORT,
         APP_NAME,
         PWA_HUE_SHIFT,
+        bool(CLOUDFLARED_TOKEN),
     )
-    async with server:
-        await server.serve_forever()
+    cf_task = asyncio.create_task(supervise_cloudflared()) if CLOUDFLARED_TOKEN else None
+    try:
+        async with server:
+            await server.serve_forever()
+    finally:
+        if cf_task:
+            cf_task.cancel()
+            await asyncio.gather(cf_task, return_exceptions=True)
 
 
 if __name__ == "__main__":

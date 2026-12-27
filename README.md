@@ -61,7 +61,7 @@ systemctl --user status agy-hub-proxy.service
 ```
 
 ## Optional: Remote Deployment (Cloudflare Tunnel + Auto-start)
-For headless/remote hosts exposed through Cloudflare Tunnel (never commit `TUNNEL_TOKEN`):
+`agy-hub-proxy.py` can optionally run and supervise `cloudflared tunnel run` directly whenever `AGY_CLOUDFLARED_TOKEN` (or `TUNNEL_TOKEN`) is set in `~/.config/agy-hub-pwa/config.env` (never commit the token):
 ```bash
 # 1. Install cloudflared (linux/amd64)
 mkdir -p ~/.local/bin
@@ -69,17 +69,17 @@ curl -fsSL -o ~/.local/bin/cloudflared \
   https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
 chmod +x ~/.local/bin/cloudflared
 
-# 2. Save tunnel token securely (read via env, not CLI args)
-mkdir -p ~/.config/cloudflared
-umask 077
-printf 'TUNNEL_TOKEN=%s\n' '<your-cloudflare-tunnel-token>' > ~/.config/cloudflared/tunnel.env
-chmod 600 ~/.config/cloudflared/tunnel.env
+# 2. Add the token to ~/.config/agy-hub-pwa/config.env and restrict permissions
+#    (Optional: set AGY_CLOUDFLARED_BIN if cloudflared is not in PATH or ~/.local/bin/cloudflared)
+printf 'AGY_CLOUDFLARED_TOKEN=%s\n' '<your-cloudflare-tunnel-token>' >> ~/.config/agy-hub-pwa/config.env
+chmod 600 ~/.config/agy-hub-pwa/config.env
 
-# 3. Install and enable the auto-starting user service
-cp systemd/cloudflared-agy-hub.service.example ~/.config/systemd/user/cloudflared-agy-hub.service
-systemctl --user daemon-reload
-systemctl --user enable --now cloudflared-agy-hub.service
-systemctl --user status cloudflared-agy-hub.service
+# 3. Restart the proxy service so it spawns and supervises cloudflared
+systemctl --user restart agy-hub-proxy.service
+systemctl --user status agy-hub-proxy.service
 ```
 
+If you prefer a separate unit instead of bundling, `systemd/cloudflared-agy-hub.service.example` is also provided (with `TUNNEL_TOKEN` in `~/.config/cloudflared/tunnel.env`).
+
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
+
