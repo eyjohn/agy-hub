@@ -60,28 +60,10 @@ systemctl --user enable --now agy-hub-proxy.service
 systemctl --user status agy-hub-proxy.service
 ```
 
-## Optional: Remote Deployment (Cloudflare Tunnel + Auto-start)
-`agy-hub-proxy.py` can optionally run and supervise `cloudflared tunnel run` directly whenever `AGY_CLOUDFLARED_TOKEN` (or `TUNNEL_TOKEN`) is set in `~/.config/agy-hub-pwa/config.env` (never commit the token):
-```bash
-# 1. Install cloudflared (linux/amd64)
-mkdir -p ~/.local/bin
-curl -fsSL -o ~/.local/bin/cloudflared \
-  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-chmod +x ~/.local/bin/cloudflared
+## Optional: Remote Access (Cloudflare Tunnel)
+`agy-hub-proxy.py` can optionally run and supervise `cloudflared tunnel run` if `cloudflared` is installed (on `PATH`, at `~/.local/bin/cloudflared`, or via `AGY_CLOUDFLARED_BIN`) and a tunnel token is provided via `AGY_CLOUDFLARED_TOKEN` (or `TUNNEL_TOKEN`) in `~/.config/agy-hub-pwa/config.env` (`chmod 600`)—or via `systemctl --user import-environment AGY_CLOUDFLARED_TOKEN` before restarting `agy-hub-proxy.service`.
 
-# 2. Add the token to ~/.config/agy-hub-pwa/config.env and restrict permissions
-#    (Optional: set AGY_CLOUDFLARED_BIN if cloudflared is not in PATH or ~/.local/bin/cloudflared)
-printf 'AGY_CLOUDFLARED_TOKEN=%s\n' '<your-cloudflare-tunnel-token>' >> ~/.config/agy-hub-pwa/config.env
-chmod 600 ~/.config/agy-hub-pwa/config.env
-
-# 3. Restart the proxy service so it spawns and supervises cloudflared
-systemctl --user restart agy-hub-proxy.service
-systemctl --user status agy-hub-proxy.service
-```
-
-> `AGY_CLOUDFLARED_TOKEN` (or `TUNNEL_TOKEN`) is the only secret env var required (`agy` itself stores Google OAuth credentials on disk under `~/.gemini/antigravity/` and `~/.config/antigravity/`). Because `systemd --user` does not automatically inherit shell env vars set later, prefer keeping the token in `~/.config/agy-hub-pwa/config.env` (`chmod 600`)—or run `systemctl --user import-environment AGY_CLOUDFLARED_TOKEN` before restarting if supplying it from your environment.
-
-If you prefer a separate unit instead of bundling, `systemd/cloudflared-agy-hub.service.example` is also provided (with `TUNNEL_TOKEN` in `~/.config/cloudflared/tunnel.env`).
+`AGY_CLOUDFLARED_TOKEN` is the only secret env var needed (`agy` stores Google OAuth credentials on disk under `~/.gemini/antigravity/` and `~/.config/antigravity/`). For a separate unit instead of bundling, see `systemd/cloudflared-agy-hub.service.example`.
 
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
 
