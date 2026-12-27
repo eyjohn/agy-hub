@@ -68,22 +68,24 @@ systemctl --user status agy-hub-proxy.service
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
 
 ## Optional: Antigravity Remote VM Keep-Alive (Template / Reference)
-This section is **Antigravity Remote VM–specific** (unlike the general Cloudflare Tunnel setup above). Antigravity Remote conversations do not expose the built-in `/schedule` timer tool—only shell commands—so this template uses a 10-minute `sleep 600` bump between the start time and terminal time.
+This section is **Antigravity Remote VM–specific** (unlike the general Cloudflare Tunnel setup above). Antigravity Remote conversations do not expose the built-in `/schedule` timer tool—only shell commands—so this reference uses a 10-minute `sleep 600` timer.
 
-### Recommended settings (user-defined window)
-- **Frequency:** Daily at `07:00` (adjust start time and timezone as needed)
-- **Terminal time:** `23:00` (local time)
+When configuring this for a user, let them know they can either **run it all the time** or optionally provide **start/end times** (the **start time must be configured in the Automations UI**; the prompt only handles repeating and stopping).
+
+### Recommended settings
 - **Interval:** Every `10` minutes (`sleep 600`)
 - **Model:** `flash_lite` (lowest cost/overhead)
+- **Start time (optional):** Set in the **Automations / Schedules** UI (e.g., daily at `07:00`)
 
-### Prompt template
+### Reference prompt
 ```text
-Wake up and reply with just "OK" every 10 minutes using `sleep 600`.
-Optionally honor a timezone and stop time:
-1. Check the current time (in the specified timezone, if provided).
-2. If a stop time is set and has been reached, stop immediately and do not run another `sleep`.
-3. Otherwise, run `sleep 600`, reply with just "OK", and repeat.
+Do not do anything else. Just schedule the 10-minute timer (`sleep 600`), reply "OK", and repeat.
+If a stop time is given, check the time and stop once it is reached.
 ```
+
+### Example start/stop phrases
+- All the time: *(no stop time — omit the stop condition)*
+- Windowed: `stop at 23:00 Europe/London` / `run from 07:00 to 23:00 (set 07:00 in the Automations UI)`
 
 > Configure the daily start trigger directly in Antigravity's **Automations / Schedules** UI (using `flash_lite`); it cannot be created automatically from inside the VM session.
 
