@@ -5,7 +5,7 @@ Wants=agy-hub.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 %h/git/agy-hub/agy-hub-proxy.py
+ExecStart=/usr/bin/python3 %h/agy-hub/agy-hub-proxy.py
 Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
 Environment="TARGET_PORT=4401"
 Environment="PORT=4400"

@@ -17,7 +17,7 @@ Instructions for agents helping a user bootstrap `agy-hub` on a Linux host.
 
 ## 2. Optional: Install PWA Adapter Proxy (`agy-hub-proxy.service`)
 Ask the user if they want the optional Python PWA adapter (`0.0.0.0:4400` → `127.0.0.1:4401`). If yes:
-1. Copy `systemd/agy-hub-proxy.service` to `~/.config/systemd/user/` and update `ExecStart` if this repo is not cloned at `~/git/agy-hub` (leave the repo file generic).
+1. Copy `systemd/agy-hub-proxy.service` to `~/.config/systemd/user/` and update `ExecStart` if this repo is not cloned at `~/agy-hub` (leave the repo file generic).
 2. **Ask the user about per-host customizations** before creating `~/.config/agy-hub-pwa/config.env` (template: `systemd/config.env.example`):
    - **Label / name** (`AGY_PWA_LABEL`) — overrides manifest name, `<title>`, and app meta tags
    - **Icon color** (`AGY_PWA_ICON_COLOR`) — `#RRGGBB` override for flat icons/favicon

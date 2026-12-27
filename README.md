@@ -6,7 +6,7 @@ Minimal Antigravity (`agy` v1.6.2+) Web Hub + PWA Adapter setup for this headles
 On a fresh host (or an unbound remote session starting in `~`), paste this prompt into your agent:
 
 ```text
-Clone https://github.com/eyjohn/agy-hub.git to ~/git/agy-hub (if not already present), read AGENTS.md, and walk me through setting up agy-hub on this host.
+Clone https://github.com/eyjohn/agy-hub.git to ~/agy-hub (if not already present), read AGENTS.md, and walk me through setting up agy-hub on this host.
 ```
 
 ## Architecture
@@ -37,9 +37,9 @@ SSH_TTY=1 agy --app_data_dir=antigravity logout               # clear saved cred
 curl -fsSL https://antigravity.google/cli/install.sh | bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
 
-# 2. Clone this repo (default systemd path assumes ~/git/agy-hub)
-mkdir -p ~/git && git clone https://github.com/eyjohn/agy-hub.git ~/git/agy-hub
-cd ~/git/agy-hub
+# 2. Clone this repo (default systemd path assumes ~/agy-hub)
+git clone https://github.com/eyjohn/agy-hub.git ~/agy-hub
+cd ~/agy-hub
 
 # 3. Install and enable the core Web Hub service (with user lingering for boot/headless auto-start)
 mkdir -p ~/.config/systemd/user
@@ -55,7 +55,7 @@ Once `agy-hub.service` is running, you can optionally add the Python PWA adapter
 ```bash
 # 1. Install the proxy unit
 cp systemd/agy-hub-proxy.service ~/.config/systemd/user/
-# Update ExecStart if the repo is cloned somewhere other than ~/git/agy-hub
+# Update ExecStart if the repo is cloned somewhere other than ~/agy-hub
 
 # 2. Optional: customize per-host label and icon theme
 mkdir -p ~/.config/agy-hub-pwa
