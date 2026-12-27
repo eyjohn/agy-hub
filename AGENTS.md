@@ -1,0 +1,52 @@
+# AGENTS.md — `agy-hub` Setup Guide
+
+Instructions for agents helping a user bootstrap `agy-hub` on a Linux host.
+
+## 1. Install `agy` and Core Hub Service
+1. Check if `agy` is installed (`command -v agy` / `~/.local/bin/agy`). If missing, install it and ensure `~/.local/bin` is on `PATH`:
+   ```bash
+   curl -fsSL https://antigravity.google/cli/install.sh | bash
+   ```
+2. Ensure user `systemd` lingering is enabled for headless/boot auto-start:
+   ```bash
+   sudo loginctl enable-linger "$USER"
+   ```
+3. Install and start `systemd/agy-hub.service` under `~/.config/systemd/user/` (keeps `--app_data_dir=antigravity` → `~/.gemini/antigravity/`).
+4. Guide the user through headless auth (`SSH_TTY=1 agy --app_data_dir=antigravity login --no-browser`).
+   - See `README.md` for the `agy` v1.6.4 `~/.config/antigravity/credential-user-scope` caveat if `agy-hub` still reports `has_token=false`.
+
+## 2. Optional: Install PWA Adapter Proxy (`agy-hub-proxy.service`)
+Ask the user if they want the optional Python PWA adapter (`0.0.0.0:4400` → `127.0.0.1:4401`). If yes:
+1. Copy `systemd/agy-hub-proxy.service` to `~/.config/systemd/user/` and update `ExecStart` if this repo is not cloned at `~/git/agy-hub` (leave the repo file generic).
+2. **Ask the user about per-host customizations** before creating `~/.config/agy-hub-pwa/config.env` (template: `systemd/config.env.example`):
+   - **Label / name** (`AGY_PWA_LABEL`) — overrides manifest name, `<title>`, and app meta tags
+   - **Icon color** (`AGY_PWA_ICON_COLOR`) — `#RRGGBB` override for flat icons/favicon
+   - **Hue shift** (`AGY_PWA_HUE_SHIFT`) — fallback rotation `0`–`360` if no hex color is set
+   - **Logo style** (`AGY_PWA_LOGO_STYLE`) — `flat` (default) or `gradient`
+   - **Gradient filter** (`AGY_PWA_FILTER`) — CSS filter for the in-app gradient logo (e.g. `grayscale(1) brightness(1.25) contrast(1.1)`)
+3. Enable and start `agy-hub-proxy.service` via `systemctl --user daemon-reload && systemctl --user enable --now agy-hub-proxy.service`.
+
+## 3. Optional: Remote Exposure via Cloudflare Tunnel (`cloudflared`)
+Ask the user if they want to expose `agy-hub-proxy` remotely via Cloudflare Tunnel:
+- If they don't have a tunnel set up yet, **offer to walk them through setting it up on Cloudflare (free tier)** step by step if needed.
+- Once they have a tunnel token and `cloudflared` installed (on `PATH`, at `~/.local/bin/cloudflared`, or via `AGY_CLOUDFLARED_BIN`):
+  - `agy-hub-proxy.py` can optionally run and supervise `cloudflared tunnel run` automatically when `AGY_CLOUDFLARED_TOKEN` is set.
+  - `AGY_CLOUDFLARED_TOKEN` is the **only** secret env var required (`agy` itself stores Google OAuth credentials on disk).
+  - Store it in `~/.config/agy-hub-pwa/config.env` (`chmod 600`)—or run `systemctl --user import-environment AGY_CLOUDFLARED_TOKEN` before restarting `agy-hub-proxy.service` (since `systemd --user` doesn't inherit later shell env vars).
+  - Never commit tokens or real `.env` files to git.
+  - Keep port `4400` behind WireGuard / Cloudflare Access SSO; do not expose it directly to WAN.
+
+## 4. Antigravity Remote VM Check & Optional Keep-Alive Follow-Up
+Check whether this host is running inside an Antigravity Remote VM:
+```bash
+[ "$(whoami)" = "antigravity" ] && [ -d /opt/antigravity ]
+```
+If detected, mention the optional **scheduled keep-alive** idea from `README.md`:
+- Remote conversations pause idle VMs and do not expose the built-in `/schedule` tool, only shell commands.
+- Offer the **reference prompts** in `README.md` (10-minute `sleep 600` using `flash_lite`).
+- Tell the user they can either run it **always on (forever)** or provide **start/end times** (noting that the **start time must be configured in the Automations UI**).
+- Do **not** start a keep-alive loop automatically unless the user asks.
+
+## 5. Repo Hygiene
+- Keep `systemd/*.service` templates host-agnostic.
+- Never print, log, or commit `AGY_CLOUDFLARED_TOKEN` or OAuth token files.
