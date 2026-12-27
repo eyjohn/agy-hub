@@ -12,8 +12,9 @@ Instructions for agents helping a user bootstrap `agy-hub` on a Linux host.
    sudo loginctl enable-linger "$USER"
    ```
 3. Install and start `systemd/agy-hub.service` under `~/.config/systemd/user/` (keeps `--app_data_dir=antigravity` → `~/.gemini/antigravity/`).
-4. Guide the user through headless auth (`SSH_TTY=1 agy --app_data_dir=antigravity login --no-browser`).
-   - See `README.md` for the `agy` v1.6.4 `~/.config/antigravity/credential-user-scope` caveat if `agy-hub` still reports `has_token=false`.
+4. **Offer to assist the user directly with headless CLI auth (`--no-browser`)**:
+   - Offer to run `SSH_TTY=1 ~/.local/bin/agy --app_data_dir=antigravity login --no-browser` on the host for them, paste the printed Google sign-in URL into chat, and feed the authorization code they return back into the waiting process's `stdin` (or let them run the command directly in their own terminal if they prefer), then verify with `SSH_TTY=1 ~/.local/bin/agy --app_data_dir=antigravity login --status` and restart `agy-hub.service`.
+   - See `README.md` for the `agy` v1.6.4 `~/.config/antigravity/credential-user-scope` caveat: if `agy-hub` still reports `has_token=false` after CLI login, offer to finish the one-time web UI sign-in for them by having them paste the `http://localhost:...` OAuth redirect URL so you can `curl` it locally on the host.
 
 ## 2. Optional: Install PWA Adapter Proxy (`agy-hub-proxy.service`)
 Ask the user if they want the optional Python PWA adapter (`0.0.0.0:4400` → `127.0.0.1:4401`). If yes:
