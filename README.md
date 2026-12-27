@@ -79,6 +79,8 @@ systemctl --user restart agy-hub-proxy.service
 systemctl --user status agy-hub-proxy.service
 ```
 
+> `AGY_CLOUDFLARED_TOKEN` (or `TUNNEL_TOKEN`) is the only secret env var required (`agy` itself stores Google OAuth credentials on disk under `~/.gemini/antigravity/` and `~/.config/antigravity/`). Because `systemd --user` does not automatically inherit shell env vars set later, prefer keeping the token in `~/.config/agy-hub-pwa/config.env` (`chmod 600`)—or run `systemctl --user import-environment AGY_CLOUDFLARED_TOKEN` before restarting if supplying it from your environment.
+
 If you prefer a separate unit instead of bundling, `systemd/cloudflared-agy-hub.service.example` is also provided (with `TUNNEL_TOKEN` in `~/.config/cloudflared/tunnel.env`).
 
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
