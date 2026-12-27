@@ -67,3 +67,22 @@ systemctl --user status agy-hub-proxy.service
 
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
 
+## Optional: Antigravity Remote VM Keep-Alive
+This section is **Antigravity Remote VM–specific** (unlike the general Cloudflare Tunnel setup above). Antigravity Remote pauses idle VMs, so local `cron` or `systemd` timers inside the VM cannot wake it back up. Use an external **Antigravity Automation** as a daily wake timer instead.
+
+### Recommended settings (user-defined window)
+- **Frequency:** Daily at `07:00` (adjust start time and timezone as needed)
+- **Terminal time:** `23:00` (local time)
+- **Interval:** Every `4` minutes between start time and terminal time
+- **Model:** `flash_lite` (lowest cost/overhead)
+
+### Automation prompt
+```text
+Keep this Antigravity Remote VM awake on a 4-minute wake timer between 07:00 and 23:00 (user-defined timezone).
+1. Check the current local time.
+2. If it is at or after 23:00 (terminal time), stop immediately and do not schedule another wake timer.
+3. Otherwise, wait/schedule the next keep-alive check in 4 minutes, confirm the VM is awake (no code changes needed), and repeat until 23:00.
+```
+
+> Configure this directly in Antigravity's **Automations / Schedules** UI (using the `flash_lite` model); it cannot be created automatically from inside the VM session.
+
