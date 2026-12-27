@@ -20,12 +20,46 @@ agy login --status       # verify auth status
 agy logout               # clear saved credentials
 ```
 
+> **Note (`agy` v1.6.4):**
+> - Plain `agy login` writes to `~/.gemini/antigravity-cli/`, whereas `agy-hub.service` uses `--app_data_dir=antigravity` (`~/.gemini/antigravity/`). Pass `--app_data_dir=antigravity` to `agy login` if keeping them separated.
+> - Under `SSH_TTY=1` (file-based token storage), `agy --hub` currently does not auto-run `ChainedAuth` on startup to load `antigravity-oauth-token-unified` (unlike `agy login --status` / `agy models`). If the web UI shows signed out, sign in via the web app and `curl` the `http://localhost:...` OAuth callback URL on the host to complete the headless flow.
+
 ## Cutover / Service Control
 ```bash
 cp systemd/agy-hub.service systemd/agy-hub-proxy.service ~/.config/systemd/user/
+# Optional: customize per-host branding
+mkdir -p ~/.config/agy-hub-pwa
+cp systemd/config.env.example ~/.config/agy-hub-pwa/config.env
+# Enable user lingering so services auto-start without an active login session
+sudo loginctl enable-linger "$USER"
 systemctl --user daemon-reload
 systemctl --user enable --now agy-hub.service agy-hub-proxy.service
 systemctl --user status agy-hub.service agy-hub-proxy.service
 ```
 
-> Note: Keep port `4400` behind WireGuard / reverse proxy SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
+> Update `ExecStart` in `~/.config/systemd/user/agy-hub-proxy.service` if this repo is cloned somewhere other than `~/git/agy-hub`.
+
+## Remote Deployment (Cloudflare Tunnel + Auto-start)
+For headless/remote hosts exposed through Cloudflare Tunnel (never commit `TUNNEL_TOKEN`):
+```bash
+# 1. Install cloudflared (linux/amd64)
+mkdir -p ~/.local/bin
+curl -fsSL -o ~/.local/bin/cloudflared \
+  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+chmod +x ~/.local/bin/cloudflared
+
+# 2. Save tunnel token securely (read via env, not CLI args)
+mkdir -p ~/.config/cloudflared
+umask 077
+printf 'TUNNEL_TOKEN=%s\n' '<your-cloudflare-tunnel-token>' > ~/.config/cloudflared/tunnel.env
+chmod 600 ~/.config/cloudflared/tunnel.env
+
+# 3. Install and enable the auto-starting user service
+cp systemd/cloudflared-agy-hub.service.example ~/.config/systemd/user/cloudflared-agy-hub.service
+systemctl --user daemon-reload
+systemctl --user enable --now cloudflared-agy-hub.service
+systemctl --user status cloudflared-agy-hub.service
+```
+
+> Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
+

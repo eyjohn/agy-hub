@@ -1,0 +1,16 @@
+[Unit]
+Description=Cloudflare Tunnel for Antigravity Hub
+After=network-online.target agy-hub-proxy.service
+Wants=network-online.target agy-hub-proxy.service
+
+[Service]
+Type=simple
+# Store TUNNEL_TOKEN in ~/.config/cloudflared/tunnel.env (chmod 600).
+# Never commit the real token to git.
+EnvironmentFile=%h/.config/cloudflared/tunnel.env
+ExecStart=%h/.local/bin/cloudflared tunnel run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
