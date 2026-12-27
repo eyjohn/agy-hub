@@ -81,7 +81,7 @@ This section is **Antigravity Remote VM–specific** (unlike the general Cloudfl
 Keep this Antigravity Remote VM awake on a 4-minute wake timer between 07:00 and 23:00 (user-defined timezone).
 1. Check the current local time.
 2. If it is at or after 23:00 (terminal time), stop immediately and do not schedule another wake timer.
-3. Otherwise, wait/schedule the next keep-alive check in 4 minutes, confirm the VM is awake (no code changes needed), and repeat until 23:00.
+3. Otherwise, reply with just "OK" (no code changes or extra work) and schedule the next tick in 4 minutes until 23:00.
 ```
 
 > Configure this directly in Antigravity's **Automations / Schedules** UI (using the `flash_lite` model); it cannot be created automatically from inside the VM session.
