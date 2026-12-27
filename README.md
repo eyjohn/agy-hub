@@ -77,15 +77,17 @@ When configuring this for a user, let them know they can either **run it all the
 - **Model:** `flash_lite` (lowest cost/overhead)
 - **Start time (optional):** Set in the **Automations / Schedules** UI (e.g., daily at `07:00`)
 
-### Reference prompt
+### Reference prompts
+
+**Always on (forever):**
 ```text
-Do not inspect files or run any other command. Only run `sleep 600` in the background, reply "OK" when it finishes, and repeat.
-If a stop time is given, check the time and stop once it is reached.
+Do not inspect files or run any other command. Only run `sleep 600` in the background, reply "OK" when it finishes, and repeat forever.
 ```
 
-### Example start/stop phrases
-- All the time: *(no stop time — omit the stop condition)*
-- Windowed: `stop at 23:00 Europe/London` / `run from 07:00 to 23:00 (set 07:00 in the Automations UI)`
+**With a stop time (e.g. `23:00 Europe/London`; set the start time in the Automations UI):**
+```text
+Do not inspect files or run any other command. Only check the current time (e.g. `TZ=Europe/London date +%H:%M`): if it is at or after 23:00, stop immediately. Otherwise run `sleep 600` in the background, reply "OK" when it finishes, and repeat.
+```
 
 > Configure the daily start trigger directly in Antigravity's **Automations / Schedules** UI (using `flash_lite`); it cannot be created automatically from inside the VM session.
 
