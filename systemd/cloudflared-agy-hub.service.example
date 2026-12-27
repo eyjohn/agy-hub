@@ -5,10 +5,10 @@ Wants=network-online.target agy-hub-proxy.service
 
 [Service]
 Type=simple
-# Store TUNNEL_TOKEN in ~/.config/cloudflared/tunnel.env (chmod 600).
+# Store AGY_CLOUDFLARED_TOKEN in ~/.config/agy-hub-pwa/config.env (chmod 600).
 # Never commit the real token to git.
-EnvironmentFile=%h/.config/cloudflared/tunnel.env
-ExecStart=%h/.local/bin/cloudflared tunnel run
+EnvironmentFile=%h/.config/agy-hub-pwa/config.env
+ExecStart=/bin/sh -c 'TUNNEL_TOKEN="$AGY_CLOUDFLARED_TOKEN" exec %h/.local/bin/cloudflared tunnel run'
 Restart=always
 RestartSec=5
 

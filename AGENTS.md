@@ -17,7 +17,7 @@ Instructions for agents helping a user bootstrap `agy-hub` on a Linux host.
    - See `README.md` for the `agy` v1.6.4 `~/.config/antigravity/credential-user-scope` caveat: if `agy-hub` still reports `has_token=false` after CLI login, offer to finish the one-time web UI sign-in for them by having them paste the `http://localhost:...` OAuth redirect URL so you can `curl` it locally on the host.
 
 ## 2. Optional: Install PWA Adapter Proxy (`agy-hub-proxy.service`)
-Ask the user if they want the optional Python PWA adapter (`0.0.0.0:4400` → `127.0.0.1:4401`). If yes:
+Ask the user if they want the optional Python PWA adapter (`127.0.0.1:4400` when using bundled `cloudflared`, or `0.0.0.0:4400` for LAN/WireGuard, configurable via `AGY_BIND_HOST` → `127.0.0.1:4401`). If yes:
 1. Copy `systemd/agy-hub-proxy.service` to `~/.config/systemd/user/` and update `ExecStart` if this repo is not cloned at `~/agy-hub` (leave the repo file generic).
 2. **Ask the user about per-host customizations** before creating `~/.config/agy-hub-pwa/config.env` (template: `systemd/config.env.example`):
    - **Label / name** (`AGY_PWA_LABEL`) — overrides manifest name, `<title>`, and app meta tags
@@ -42,10 +42,10 @@ Check whether this host is running inside an Antigravity Remote VM:
 ```bash
 [ "$(whoami)" = "antigravity" ] && [ -d /opt/antigravity ]
 ```
-If detected, mention the optional **scheduled keep-alive** idea from `README.md`:
-- Remote conversations each run in their own isolated VM, pause when idle, and do not expose the built-in `/schedule` tool (only shell commands).
-- Offer the **isolated `flash_lite` subagent** pattern in `README.md` (4-minute warm-cache `sleep 240` loop sharing this VM, so it stays tiny and doesn't clutter the main chat).
-- Tell the user they can either run it **always on (forever)** or provide **start/end times** (noting that the **start time must be configured in the Automations UI**).
+If detected, mention the optional **VM keep-alive** pattern from `README.md`:
+- Remote conversations each run in their own isolated VM, suspend after ~25 minutes of inactivity, and do not expose the built-in `/schedule` tool. Cloud Automations always start a **fresh, stateless conversation in its own isolated VM** and cannot resume or wake an existing conversation's VM—once a keep-alive stops, this VM suspends after ~25 minutes and stays offline until the user sends a message in **this same conversation**.
+- Offer the **2-tier `flash_lite` Supervisor → 90-tick (~6-hour) Worker** pattern in `README.md`: the main chat spawns one `Keep-Alive Supervisor`, which rotates fresh `Keep-Alive Worker (4m)` subagents every 90 `sleep 240` ticks so context stays under ~90k tokens (avoiding quadratic token growth and Day-4 1M-token context exhaustion) without ever waking the main chat.
+- Tell the user they can choose either **24/7 continuous keep-alive** (with 6-hour worker recycling) or **run until a stop time** (e.g. `23:00 Europe/London` for the rest of the current session/day, waking this conversation manually next time they need it).
 - Do **not** start a keep-alive loop automatically unless the user asks.
 
 ## 5. Repo Hygiene

@@ -7,6 +7,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import threading
@@ -21,7 +22,11 @@ logger = logging.getLogger("agy-hub-proxy")
 TARGET_HOST = "127.0.0.1"
 TARGET_PORT = int(os.environ.get("TARGET_PORT", "4401"))
 LISTEN_PORT = int(os.environ.get("PORT", "4400"))
+HEADER_READ_TIMEOUT = float(os.environ.get("AGY_HEADER_TIMEOUT", "15.0"))
 HUB_SERVICE = os.environ.get("AGY_HUB_SERVICE", "agy-hub.service")
+AGY_APP_DATA_DIR = (
+    os.environ.get("AGY_APP_DATA_DIR", "antigravity").strip() or "antigravity"
+)
 PWA_LABEL = os.environ.get("AGY_PWA_LABEL", "").strip()
 PWA_HUE_SHIFT = float(os.environ.get("AGY_PWA_HUE_SHIFT", "0") or "0") % 360.0
 _raw_icon_color = os.environ.get("AGY_PWA_ICON_COLOR", "").strip()
@@ -40,6 +45,96 @@ APP_DESCRIPTION = (
 )
 CLOUDFLARED_TOKEN = os.environ.get("AGY_CLOUDFLARED_TOKEN", "").strip()
 CLOUDFLARED_BIN = os.environ.get("AGY_CLOUDFLARED_BIN", "").strip()
+_raw_bind_host = (
+    os.environ.get("AGY_BIND_HOST", "").strip()
+    or os.environ.get("BIND_HOST", "").strip()
+)
+BIND_HOST = _raw_bind_host or ("127.0.0.1" if CLOUDFLARED_TOKEN else "0.0.0.0")
+
+
+def _normalize_origin(origin: str) -> str:
+    s = origin.strip().rstrip("/")
+    if not s or s.lower() == "null":
+        return s.lower()
+    parsed = urlsplit(s)
+    if parsed.scheme and parsed.netloc:
+        scheme = parsed.scheme.lower()
+        netloc = parsed.netloc.lower()
+        if (scheme == "http" and netloc.endswith(":80")) or (
+            scheme == "https" and netloc.endswith(":443")
+        ):
+            netloc = netloc.rsplit(":", 1)[0]
+        return f"{scheme}://{netloc}"
+    return s.lower()
+
+
+ALLOWED_ORIGINS: frozenset[str] = frozenset(
+    _normalize_origin(o)
+    for o in os.environ.get("AGY_ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+)
+
+
+def _origin_matches_hosts(norm_origin: str, host_values: list[str]) -> bool:
+    if not norm_origin or norm_origin == "null":
+        return False
+    for h in host_values:
+        if norm_origin in (
+            _normalize_origin(f"http://{h}"),
+            _normalize_origin(f"https://{h}"),
+        ):
+            return True
+    return False
+
+
+def _is_loopback_origin(norm_origin: str) -> bool:
+    parsed = urlsplit(norm_origin)
+    return parsed.scheme in ("http", "https") and parsed.hostname in (
+        "localhost",
+        "127.0.0.1",
+    )
+
+
+def is_cross_origin_allowed(
+    sec_fetch_site: str, client_origin: str | None, host_values: list[str]
+) -> bool:
+    if sec_fetch_site.lower() == "cross-site":
+        return False
+    if client_origin is not None and ALLOWED_ORIGINS:
+        norm_origin = _normalize_origin(client_origin)
+        if not (
+            norm_origin in ALLOWED_ORIGINS
+            or _origin_matches_hosts(norm_origin, host_values)
+            or _is_loopback_origin(norm_origin)
+        ):
+            return False
+    return True
+
+
+def build_cors_headers(
+    client_origin: str | None, host_values: list[str], sec_fetch_site: str = ""
+) -> bytes:
+    if not client_origin:
+        return b""
+    clean_origin = client_origin.strip()
+    if not clean_origin or "\r" in clean_origin or "\n" in clean_origin:
+        return b""
+    norm_origin = _normalize_origin(clean_origin)
+    if (
+        sec_fetch_site == "same-origin"
+        or norm_origin in ALLOWED_ORIGINS
+        or _origin_matches_hosts(norm_origin, host_values)
+    ):
+        return (
+            b"Access-Control-Allow-Origin: "
+            + clean_origin.encode("latin1", errors="ignore")
+            + b"\r\n"
+            b"Access-Control-Allow-Credentials: true\r\n"
+            b"Vary: Origin\r\n"
+        )
+    return b""
+
+
 _ver_parts = ["4"]
 if PWA_ICON_COLOR:
     _ver_parts.append(f"c{PWA_ICON_COLOR[1:].lower()}")
@@ -50,7 +145,84 @@ if PWA_LOGO_STYLE != "flat":
 _ICON_VERSION = "-".join(_ver_parts)
 
 _csrf_lock = threading.Lock()
-_csrf_cache: dict[str, str | None] = {"pid": None, "session_token": None}
+_csrf_cache: dict[str, object] = {
+    "pid": None,
+    "session_token": None,
+    "daemon_key": None,
+    "daemon_pid": None,
+    "daemon_token": None,
+}
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _read_daemon_hub_token() -> str | None:
+    gemini_root = os.path.expanduser("~/.gemini")
+    candidate_dirs = list(
+        dict.fromkeys([AGY_APP_DATA_DIR, "antigravity", "antigravity-cli"])
+    )
+    for app_dir in candidate_dirs:
+        hub_path = os.path.join(
+            gemini_root, app_dir, "daemon", f"hub_{TARGET_PORT}.json"
+        )
+        try:
+            with open(hub_path, "rb") as f:
+                raw_bytes = f.read(65536)
+        except OSError:
+            continue
+
+        file_key = (hub_path, raw_bytes)
+        with _csrf_lock:
+            cached_pid = _csrf_cache["daemon_pid"]
+            cached_token = _csrf_cache["daemon_token"]
+            if (
+                _csrf_cache["daemon_key"] == file_key
+                and isinstance(cached_pid, int)
+                and isinstance(cached_token, str)
+                and cached_token
+                and _is_pid_alive(cached_pid)
+            ):
+                return cached_token
+
+        try:
+            data = json.loads(raw_bytes.decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to parse %s: %s", hub_path, exc)
+            continue
+
+        if not isinstance(data, dict):
+            continue
+        http_port = data.get("httpPort")
+        if http_port is not None and http_port != TARGET_PORT:
+            continue
+        pid = data.get("pid")
+        if not _is_pid_alive(pid):
+            continue
+        csrf_token = data.get("csrfToken")
+        if not isinstance(csrf_token, str) or not csrf_token.strip():
+            continue
+
+        with _csrf_lock:
+            prev_pid = _csrf_cache["daemon_pid"]
+            prev_token = _csrf_cache["daemon_token"]
+            _csrf_cache["daemon_key"] = file_key
+            _csrf_cache["daemon_pid"] = pid
+            _csrf_cache["daemon_token"] = csrf_token
+            if prev_pid != pid or prev_token != csrf_token:
+                logger.info(
+                    "Loaded hub csrfToken from %s (pid=%d)", hub_path, pid
+                )
+        return csrf_token
+
+    return None
 
 
 def _read_hub_bootstrap_token(pid: str) -> str | None:
@@ -62,8 +234,6 @@ def _read_hub_bootstrap_token(pid: str) -> str | None:
                 "-u",
                 HUB_SERVICE,
                 f"_PID={pid}",
-                "-n",
-                "30",
                 "--no-pager",
                 "--output=cat",
             ],
@@ -81,7 +251,11 @@ def _read_hub_bootstrap_token(pid: str) -> str | None:
 
 
 def get_hub_session_token() -> str | None:
-    """Mint and cache a hub sessionToken per active agy-hub MainPID."""
+    """Discover hub csrfToken via daemon/hub_<port>.json or fallback to journalctl + /auth."""
+    daemon_token = _read_daemon_hub_token()
+    if daemon_token:
+        return daemon_token
+
     try:
         pid = subprocess.check_output(
             ["systemctl", "--user", "show", "-p", "MainPID", "--value", HUB_SERVICE],
@@ -96,7 +270,9 @@ def get_hub_session_token() -> str | None:
         return None
 
     with _csrf_lock:
-        if _csrf_cache["pid"] == pid and _csrf_cache["session_token"]:
+        if _csrf_cache["pid"] == pid and isinstance(
+            _csrf_cache["session_token"], str
+        ) and _csrf_cache["session_token"]:
             return _csrf_cache["session_token"]
 
         bootstrap_token = _read_hub_bootstrap_token(pid)
@@ -670,7 +846,7 @@ BODY_INJECTION = """<script>
 """
 
 
-async def pipe(reader, writer):
+async def pipe(reader, writer, *, propagate_eof: bool = True):
     try:
         while not reader.at_eof():
             data = await reader.read(65536)
@@ -678,61 +854,174 @@ async def pipe(reader, writer):
                 break
             writer.write(data)
             await writer.drain()
+        if propagate_eof and writer.can_write_eof():
+            try:
+                writer.write_eof()
+            except Exception:  # noqa: BLE001, S110
+                pass
+    except asyncio.CancelledError:
+        raise
     except Exception:  # noqa: BLE001, S110
         pass
-    finally:
-        await close_writer(writer)
+
+
+async def send_bad_gateway(client_writer, method: str = "GET") -> None:
+    body = b"502 Bad Gateway: upstream agy-hub is unreachable.\n"
+    head = (
+        b"HTTP/1.1 502 Bad Gateway\r\n"
+        b"X-Agy-Hub-Proxy: active\r\n"
+        b"Content-Type: text/plain; charset=utf-8\r\n"
+        b"Content-Length: " + str(len(body)).encode("ascii") + b"\r\n"
+        b"Connection: close\r\n\r\n"
+    )
+    try:
+        client_writer.write(head if method == "HEAD" else head + body)
+        await client_writer.drain()
+    except Exception:  # noqa: BLE001, S110
+        pass
+    await close_writer(client_writer)
 
 
 async def handle_client(client_reader, client_writer):
     try:
-        header_data = b""
-        while b"\r\n\r\n" not in header_data:
-            chunk = await client_reader.read(4096)
-            if not chunk:
-                break
-            header_data += chunk
-            if len(header_data) > 65536:
-                break
+        raw_buf = bytearray()
 
-        if not header_data:
+        async def _read_header_bytes() -> None:
+            while b"\r\n\r\n" not in raw_buf:
+                chunk = await client_reader.read(4096)
+                if not chunk:
+                    break
+                raw_buf.extend(chunk)
+                if len(raw_buf) > 65536:
+                    break
+
+        try:
+            await asyncio.wait_for(_read_header_bytes(), timeout=HEADER_READ_TIMEOUT)
+        except TimeoutError:
+            if raw_buf:
+                try:
+                    client_writer.write(
+                        b"HTTP/1.1 408 Request Timeout\r\n"
+                        b"X-Agy-Hub-Proxy: active\r\n"
+                        b"Content-Length: 0\r\n"
+                        b"Connection: close\r\n\r\n"
+                    )
+                    await client_writer.drain()
+                except Exception:  # noqa: BLE001, S110
+                    pass
             await close_writer(client_writer)
             return
 
+        if not raw_buf:
+            await close_writer(client_writer)
+            return
+
+        if b"\r\n\r\n" not in raw_buf:
+            if len(raw_buf) > 65536:
+                try:
+                    client_writer.write(
+                        b"HTTP/1.1 431 Request Header Fields Too Large\r\n"
+                        b"X-Agy-Hub-Proxy: active\r\n"
+                        b"Content-Length: 0\r\n"
+                        b"Connection: close\r\n\r\n"
+                    )
+                    await client_writer.drain()
+                except Exception:  # noqa: BLE001, S110
+                    pass
+            await close_writer(client_writer)
+            return
+
+        header_data = bytes(raw_buf)
         header_bytes, _, rest = header_data.partition(b"\r\n\r\n")
         header_lines = header_bytes.split(b"\r\n")
         req_line = header_lines[0].decode("utf-8", errors="ignore")
         parts = req_line.split(" ")
         method = parts[0] if len(parts) > 0 else ""
         raw_path = parts[1] if len(parts) > 1 else ""
-        clean_path = urlsplit(raw_path).path
+        parsed_url = urlsplit(raw_path)
+        clean_path = parsed_url.path
+        raw_query = parsed_url.query
         peer = client_writer.get_extra_info("peername")
         logger.info("%s %s (from %s)", method, raw_path, peer)
 
-        # Extract Origin if present for CORS response headers
-        client_origin = None
-        for line in header_lines[1:]:
-            if line.lower().startswith(b"origin:"):
-                client_origin = line.split(b":", 1)[1].strip()
-                break
+        sec_fetch_site = ""
+        sec_fetch_dest = ""
+        accept_parts: list[str] = []
+        client_origin: str | None = None
+        host_values: list[str] = []
+        ac_req_headers = ""
+        is_upgrade = False
 
-        if client_origin:
-            cors_headers = (
-                b"Access-Control-Allow-Origin: " + client_origin + b"\r\n"
-                b"Access-Control-Allow-Credentials: true\r\n"
-                b"Vary: Origin\r\n"
+        for line in header_lines[1:]:
+            if b":" not in line:
+                continue
+            k_bytes, v_bytes = line.split(b":", 1)
+            k_low = k_bytes.strip().lower()
+            v_str = v_bytes.decode("latin1", errors="ignore").strip()
+            if k_low == b"sec-fetch-site":
+                sec_fetch_site = v_str.lower()
+            elif k_low == b"sec-fetch-dest":
+                sec_fetch_dest = v_str.lower()
+            elif k_low == b"accept":
+                accept_parts.append(v_str.lower())
+            elif k_low == b"origin":
+                if client_origin is None:
+                    client_origin = v_str
+            elif k_low in (b"host", b"x-forwarded-host"):
+                for h in v_str.split(","):
+                    h_clean = h.strip()
+                    if h_clean:
+                        host_values.append(h_clean)
+            elif k_low == b"access-control-request-headers":
+                ac_req_headers = v_str
+            elif k_low == b"upgrade" and v_str:
+                is_upgrade = True
+
+        accept_val = ", ".join(accept_parts)
+
+        if not is_cross_origin_allowed(sec_fetch_site, client_origin, host_values):
+            logger.warning(
+                "Blocked cross-origin request: %s %s (origin=%r, sec_fetch_site=%r, hosts=%r)",
+                method,
+                raw_path,
+                client_origin,
+                sec_fetch_site,
+                host_values,
             )
-        else:
-            cors_headers = b"Access-Control-Allow-Origin: *\r\n"
+            client_writer.write(
+                b"HTTP/1.1 403 Forbidden\r\n"
+                b"X-Agy-Hub-Proxy: active\r\n"
+                b"Content-Length: 0\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+            await client_writer.drain()
+            await close_writer(client_writer)
+            return
+
+        cors_headers = build_cors_headers(
+            client_origin, host_values, sec_fetch_site
+        )
 
         if method == "OPTIONS":
+            allow_headers = (
+                ac_req_headers
+                if (
+                    cors_headers
+                    and ac_req_headers
+                    and "\r" not in ac_req_headers
+                    and "\n" not in ac_req_headers
+                )
+                else "*"
+            )
             resp = (
                 b"HTTP/1.1 204 No Content\r\n"
                 b"X-Agy-Hub-Proxy: active\r\n"
                 + cors_headers
-                + b"Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
-                b"Access-Control-Allow-Headers: *\r\n"
-                b"Content-Length: 0\r\n"
+                + b"Access-Control-Allow-Methods: GET, HEAD, POST, OPTIONS\r\n"
+                + f"Access-Control-Allow-Headers: {allow_headers}\r\n".encode(
+                    "latin1", errors="ignore"
+                )
+                + b"Content-Length: 0\r\n"
                 b"Connection: close\r\n\r\n"
             )
             client_writer.write(resp)
@@ -788,6 +1077,11 @@ async def handle_client(client_reader, client_writer):
             if file_path:
                 mime = MIME_TYPES.get(ext, "image/png")
                 body = await asyncio.to_thread(load_icon_bytes, file_path, ext)
+                icon_cache_control = (
+                    b"Cache-Control: public, max-age=86400\r\n"
+                    if "v=" in raw_query
+                    else b"Cache-Control: no-cache, must-revalidate\r\n"
+                )
                 head = (
                     b"HTTP/1.1 200 OK\r\n"
                     b"X-Agy-Hub-Proxy: active\r\n"
@@ -795,8 +1089,8 @@ async def handle_client(client_reader, client_writer):
                     + mime.encode("ascii")
                     + b"\r\n"
                     + cors_headers
-                    + b"Cache-Control: no-cache, must-revalidate\r\n"
-                    b"Content-Length: " + str(len(body)).encode("ascii") + b"\r\n"
+                    + icon_cache_control
+                    + b"Content-Length: " + str(len(body)).encode("ascii") + b"\r\n"
                     b"Connection: close\r\n\r\n"
                 )
                 client_writer.write(head if method == "HEAD" else head + body)
@@ -805,13 +1099,15 @@ async def handle_client(client_reader, client_writer):
                 return
 
         # 4. HTML Requests (Inject manifest, icons & PWA loader)
-        is_upgrade = any(l.lower().startswith(b"upgrade:") for l in header_lines)
         is_html_request = (
             (not is_upgrade)
             and method in ("GET", "HEAD")
             and (
                 clean_path in ("/", "/index.html")
-                or "." not in os.path.basename(clean_path)
+                or (
+                    "." not in os.path.basename(clean_path.rstrip("/"))
+                    and ("text/html" in accept_val or sec_fetch_dest == "document")
+                )
             )
         )
 
@@ -819,35 +1115,48 @@ async def handle_client(client_reader, client_writer):
 
             def fetch_and_inject():
                 conn = http.client.HTTPConnection(TARGET_HOST, TARGET_PORT, timeout=10)
-                req_headers = {"Host": "localhost", "Accept-Encoding": "identity"}
-                for line in header_lines[1:]:
-                    if b":" in line:
-                        k, v = line.split(b":", 1)
-                        k_str = k.decode("latin1", errors="ignore").strip()
-                        if k_str.lower() not in (
-                            "host",
-                            "accept-encoding",
-                            "content-length",
-                            "connection",
-                        ):
-                            req_headers[k_str] = v.decode(
-                                "latin1", errors="ignore"
-                            ).strip()
+                try:
+                    req_headers = {"Host": "localhost", "Accept-Encoding": "identity"}
+                    for line in header_lines[1:]:
+                        if b":" in line:
+                            k, v = line.split(b":", 1)
+                            k_str = k.decode("latin1", errors="ignore").strip()
+                            k_low = k_str.lower()
+                            if k_low in (
+                                "host",
+                                "accept-encoding",
+                                "content-length",
+                                "connection",
+                            ):
+                                continue
+                            if k_low == "origin":
+                                req_headers["Origin"] = (
+                                    f"http://localhost:{TARGET_PORT}"
+                                )
+                            else:
+                                req_headers[k_str] = v.decode(
+                                    "latin1", errors="ignore"
+                                ).strip()
 
-                conn.request("GET", raw_path, headers=req_headers)
-                resp = conn.getresponse()
-                raw_body = resp.read()
-                conn.close()
+                    conn.request("GET", raw_path, headers=req_headers)
+                    resp = conn.getresponse()
+                    raw_body = resp.read()
+                    resp_status = resp.status
+                    resp_reason = resp.reason
+                    resp_headers = resp.getheaders()
+                    content_type = (resp.getheader("Content-Type") or "").lower()
+                finally:
+                    conn.close()
 
                 logger.info(
                     "HTML fetch upstream: status=%d, raw_len=%d, path=%s",
-                    resp.status,
+                    resp_status,
                     len(raw_body),
                     raw_path,
                 )
 
-                content_type = (resp.getheader("Content-Type") or "").lower()
-                if "text/html" in content_type:
+                is_html_resp = "text/html" in content_type
+                if is_html_resp:
                     body_text = raw_body.decode("utf-8", errors="ignore")
 
                     has_csrf = False
@@ -904,21 +1213,23 @@ async def handle_client(client_reader, client_writer):
                 else:
                     body_bytes = raw_body
 
-                out_headers = [f"HTTP/1.1 {resp.status} {resp.reason}"]
+                out_headers = [f"HTTP/1.1 {resp_status} {resp_reason}"]
                 out_headers.append("X-Agy-Hub-Proxy: active")
-                out_headers.append(
-                    "Cache-Control: no-store, no-cache, must-revalidate, max-age=0"
-                )
-                out_headers.append("Pragma: no-cache")
-                out_headers.append("Expires: 0")
-                for k, v in resp.getheaders():
-                    if k.lower() in (
-                        "transfer-encoding",
-                        "content-length",
-                        "content-encoding",
-                        "connection",
-                        "cache-control",
-                    ):
+                skip_headers = {
+                    "transfer-encoding",
+                    "content-length",
+                    "content-encoding",
+                    "connection",
+                }
+                if is_html_resp:
+                    out_headers.append(
+                        "Cache-Control: no-store, no-cache, must-revalidate, max-age=0"
+                    )
+                    out_headers.append("Pragma: no-cache")
+                    out_headers.append("Expires: 0")
+                    skip_headers.update({"cache-control", "pragma", "expires"})
+                for k, v in resp_headers:
+                    if k.lower() in skip_headers:
                         continue
                     out_headers.append(f"{k}: {v}")
                 out_headers.append(f"Content-Length: {len(body_bytes)}")
@@ -931,13 +1242,27 @@ async def handle_client(client_reader, client_writer):
                     "\r\n".join(out_headers).encode("utf-8") + b"\r\n\r\n" + body_bytes
                 )
 
-            resp_bytes = await asyncio.to_thread(fetch_and_inject)
+            try:
+                resp_bytes = await asyncio.to_thread(fetch_and_inject)
+            except (OSError, TimeoutError, http.client.HTTPException) as exc:
+                logger.warning(
+                    "Upstream error during HTML fetch (%s %s): %s",
+                    method,
+                    raw_path,
+                    exc,
+                )
+                await send_bad_gateway(client_writer, method=method)
+                return
+
             client_writer.write(resp_bytes)
             await client_writer.drain()
             await close_writer(client_writer)
             return
 
         # 5. Passthrough (RPC, static assets, websockets)
+        upstream_origin_hdr = (
+            f"Origin: http://localhost:{TARGET_PORT}".encode("ascii")
+        )
         modified_headers = []
         for line in header_lines:
             lower = line.lower()
@@ -945,7 +1270,7 @@ async def handle_client(client_reader, client_writer):
                 modified_headers.append(b"Host: localhost")
             elif lower.startswith(b"origin:"):
                 # Rewrite Origin so upstream agy accepts WebSocket upgrades from proxy/tunnels
-                modified_headers.append(b"Origin: http://localhost:4401")
+                modified_headers.append(upstream_origin_hdr)
             elif lower.startswith(b"connection:") and not is_upgrade:
                 continue
             else:
@@ -956,17 +1281,69 @@ async def handle_client(client_reader, client_writer):
 
         forward_header = b"\r\n".join(modified_headers) + b"\r\n\r\n" + rest
 
-        server_reader, server_writer = await asyncio.open_connection(
-            TARGET_HOST, TARGET_PORT
-        )
-        server_writer.write(forward_header)
-        await server_writer.drain()
+        try:
+            server_reader, server_writer = await asyncio.open_connection(
+                TARGET_HOST, TARGET_PORT
+            )
+            server_writer.write(forward_header)
+            await server_writer.drain()
+        except (OSError, TimeoutError) as exc:
+            logger.warning(
+                "Upstream connection failed (%s %s): %s", method, raw_path, exc
+            )
+            await send_bad_gateway(client_writer, method=method)
+            return
 
-        await asyncio.gather(
-            pipe(client_reader, server_writer),
-            pipe(server_reader, client_writer),
-            return_exceptions=True,
+        c2s_task = asyncio.create_task(
+            pipe(client_reader, server_writer, propagate_eof=True)
         )
+        s2c_task = asyncio.create_task(
+            pipe(server_reader, client_writer, propagate_eof=is_upgrade)
+        )
+        try:
+            done, _ = await asyncio.wait(
+                {c2s_task, s2c_task}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if s2c_task in done:
+                if not is_upgrade:
+                    try:
+                        await client_writer.drain()
+                    except Exception:  # noqa: BLE001, S110
+                        pass
+                    await close_writer(client_writer)
+                    if not c2s_task.done():
+                        c2s_task.cancel()
+                        await asyncio.gather(c2s_task, return_exceptions=True)
+                else:
+                    if not c2s_task.done():
+                        try:
+                            await asyncio.wait_for(c2s_task, timeout=2.0)
+                        except (TimeoutError, Exception):  # noqa: BLE001
+                            if not c2s_task.done():
+                                c2s_task.cancel()
+                                await asyncio.gather(
+                                    c2s_task, return_exceptions=True
+                                )
+            else:
+                if not is_upgrade:
+                    await s2c_task
+                else:
+                    if not s2c_task.done():
+                        try:
+                            await asyncio.wait_for(s2c_task, timeout=2.0)
+                        except (TimeoutError, Exception):  # noqa: BLE001
+                            if not s2c_task.done():
+                                s2c_task.cancel()
+                                await asyncio.gather(
+                                    s2c_task, return_exceptions=True
+                                )
+        finally:
+            for t in (c2s_task, s2c_task):
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(c2s_task, s2c_task, return_exceptions=True)
+            await close_writer(server_writer)
+            await close_writer(client_writer)
 
     except Exception:  # noqa: BLE001
         await close_writer(client_writer)
@@ -1015,19 +1392,47 @@ async def supervise_cloudflared():
 
 
 async def main():
-    server = await asyncio.start_server(handle_client, "0.0.0.0", LISTEN_PORT)
+    server = await asyncio.start_server(handle_client, BIND_HOST, LISTEN_PORT)
     logger.info(
-        "Antigravity Hub PWA Adapter listening on 0.0.0.0:%d (label=%r, hue_shift=%.1f, cloudflared=%s)",
+        "Antigravity Hub PWA Adapter listening on %s:%d (label=%r, hue_shift=%.1f, cloudflared=%s)",
+        BIND_HOST,
         LISTEN_PORT,
         APP_NAME,
         PWA_HUE_SHIFT,
         bool(CLOUDFLARED_TOKEN),
     )
     cf_task = asyncio.create_task(supervise_cloudflared()) if CLOUDFLARED_TOKEN else None
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def _on_signal(sig: signal.Signals) -> None:
+        logger.info("Received %s; shutting down", sig.name)
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, _on_signal, sig)
+        except NotImplementedError:
+            pass
+
+    serve_task = asyncio.create_task(server.serve_forever())
+    stop_task = asyncio.create_task(stop_event.wait())
     try:
-        async with server:
-            await server.serve_forever()
+        _, pending = await asyncio.wait(
+            {serve_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
+        )
+        for t in pending:
+            t.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     finally:
+        server.close()
+        if hasattr(server, "close_clients"):
+            server.close_clients()
+        try:
+            await asyncio.wait_for(server.wait_closed(), timeout=3.0)
+        except TimeoutError:
+            if hasattr(server, "abort_clients"):
+                server.abort_clients()
         if cf_task:
             cf_task.cancel()
             await asyncio.gather(cf_task, return_exceptions=True)

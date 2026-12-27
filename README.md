@@ -14,11 +14,11 @@ Clone https://github.com/eyjohn/agy-hub.git to ~/agy-hub (if not already present
   - Uses `SSH_TTY=1` for file-backed OAuth tokens (no desktop keyring dependency).
   - Uses `TERM=unknown` for non-PTY daemon mode.
   - Waits briefly for `daily-cloudcode-pa.googleapis.com` DNS before starting.
-- `agy-hub-proxy.service` — Pure-stdlib Python PWA adapter (`agy-hub-proxy.py`) on `0.0.0.0:4400` → `127.0.0.1:4401`.
+- `agy-hub-proxy.service` — Pure-stdlib Python PWA adapter (`agy-hub-proxy.py`) on `127.0.0.1:4400` (automatically when `AGY_CLOUDFLARED_TOKEN` is set) or `0.0.0.0:4400` otherwise (overridable via `AGY_BIND_HOST`) → `127.0.0.1:4401`.
   - Injects PWA manifest, service worker, and icons (`assets/icons/` / `~/.config/agy-hub-pwa/icons/`).
   - Supports per-host customization via `~/.config/agy-hub-pwa/config.env` (or env vars): `AGY_PWA_LABEL` (manifest `name`/`short_name`/`description`, `<title>`, Apple/app meta tags), `AGY_PWA_ICON_COLOR` (exact `#RRGGBB` override for flat icons/favicon), `AGY_PWA_HUE_SHIFT` (degrees `0`–`360`, fallback hue rotation for icons), `AGY_PWA_FILTER` (CSS filter override for in-app gradient logo, e.g. `hue-rotate(270deg) saturate(0.8) brightness(1.2)`), and `AGY_PWA_LOGO_STYLE` (`flat` default or `gradient` for in-app header logo).
-  - Mints `sessionToken` from `#t=<token>` in `journalctl --user -u agy-hub.service` and injects it into HTML.
-  - Rewrites `Host: localhost` and `Origin: http://localhost:4401` for reverse proxies / WebSockets.
+  - Reads `csrfToken` directly from `~/.gemini/antigravity/daemon/hub_4401.json` (falling back to `#t=<token>` `/auth` minting from `journalctl --user -u agy-hub.service`) to mint `sessionToken` and inject it into HTML.
+  - Supports optional `AGY_ALLOWED_ORIGINS` enforcement plus automatic `Sec-Fetch-Site: cross-site` request blocking, and rewrites `Host: localhost` and `Origin: http://localhost:4401` for reverse proxies / WebSockets.
 
 ## Headless Auth Flow
 ```bash
@@ -75,42 +75,50 @@ systemctl --user status agy-hub-proxy.service
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
 
 ## Optional: Antigravity Remote VM Keep-Alive (Template / Reference)
-This section is **Antigravity Remote VM–specific** (unlike the general Cloudflare Tunnel setup above). Each Antigravity Remote conversation runs in its own isolated VM—activity in another conversation will **not** keep this VM awake. Remote conversations do not expose the built-in `/schedule` timer tool, only shell commands.
+This section is **Antigravity Remote VM–specific** (unlike the general Cloudflare Tunnel setup above). Each Antigravity Remote conversation runs in its own isolated VM and suspends after ~25 minutes of inactivity—activity in another conversation will **not** keep this VM awake, and Remote conversations do not expose the built-in `/schedule` timer tool (only shell commands).
 
-### Recommended pattern: isolated `flash_lite` subagent (`sleep 240`)
-Instead of looping in the main conversation (which re-sends the full setup history on every tick and clutters the chat), spawn a dedicated **`flash_lite` subagent** sharing this VM (`Workspace: "inherit"`):
-- **Tiny isolated context:** Only its own `sleep 240` + `"OK"` history is sent each tick.
-- **No main-chat noise:** It won't wake the parent unless it errors, exits, or calls `send_message`.
-- **4-minute warm-cache cadence (`sleep 240`):** Staying under the 5-minute prompt cache TTL keeps reads warm (~**90% off** / `0.10×` on Flash-Lite, or **95% off** / `0.05×` on Gemini 4). At 1/10 cache pricing with no write fee, 15 warm calls/hr (`1.5×` prompt cost/hr) is **4× cheaper** than 6 cold calls/hr at 10 min (`6.0×`/hr) and **2× cheaper** than 3 cold calls/hr at 20 min (`3.0×`/hr).
+> **Important (no Cloud Automations wakeup):** On Antigravity Web (Remote Agents), Cloud Automations always start a **fresh, stateless conversation in its own isolated VM**—they cannot resume or wake an existing conversation's VM. If the keep-alive stops, this VM suspends after ~25 minutes of inactivity and stays offline until you send a message in **that same conversation**. Choose either:
+> - **24/7 continuous keep-alive** (with 6-hour subagent epoch recycling below), OR
+> - **Run until a stop time** (e.g. `23:00 Europe/London` for the remainder of the current session/day, waking this conversation manually next time you need it).
 
-When configuring this for a user, let them know they can either **run it all the time (forever)** or optionally provide **start/end times** (the **start time must be configured in the Automations UI**; the prompt only handles repeating and stopping).
+### Why recycle workers: avoiding $O(N^2)$ context growth & Day-4 1M crash
+A single "never exit" subagent degrades over multi-day runs: each 4-minute tick appends ~600–800 tokens (~250k tokens/day across 360 ticks), inflating cached token burn quadratically and hitting the 1M-token context limit around Day 4.
 
-### Recommended settings
-- **Interval:** Every `4` minutes (`sleep 240`, warm cache under 5-min TTL)
-- **Model:** `flash_lite` (lowest cost/overhead)
-- **Runner:** Isolated subagent sharing this VM (e.g., `invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`)
-- **Start time (optional):** Set in the **Automations / Schedules** UI (e.g., daily at `07:00`)
+### Recommended pattern: 2-tier `flash_lite` Supervisor → 90-tick (~6-hour) Worker
+1. **Main conversation → `Keep-Alive Supervisor`:** The main conversation spawns **one** `Keep-Alive Supervisor` (`Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`) and immediately stops calling tools—so the heavy main conversation is **never** woken up again.
+2. **`Keep-Alive Supervisor` → `Keep-Alive Worker (4m)`:** The supervisor (whose own transcript stays tiny at only 4 rotations/day) spawns a `Keep-Alive Worker (4m)` (`Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`).
+3. **90-tick (~6-hour) warm-cache epochs (`sleep 240`):** Each worker runs **90 iterations (~6 hours)** of `sleep 240` (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`, `Cwd: "/home/antigravity"`), replying `"OK"` after each wakeup without calling `ls` or `send_message`. This keeps worker context under ~90k tokens while staying inside the 5-minute prompt cache TTL (~90–95% cached read discount).
+4. **Clean epoch rotation:** After 90 ticks, the worker exits cleanly with `"EPOCH_DONE"`, waking only `Keep-Alive Supervisor`, which kills the finished worker (`manage_subagents` `Action: "kill"`) and spawns a fresh zero-context `Keep-Alive Worker (4m)` for the next 6-hour epoch.
 
 ### Reference prompts (copy-paste into the conversation hosting `agy-hub`)
-Paste one of these into the **same conversation** whose VM hosts `agy-hub`. The parent agent delegates the loop to an isolated `flash_lite` polling subagent and stops immediately—eliminating main-chat clutter and parent/cross-session wakes.
+Paste one of these into the **same conversation** whose VM hosts `agy-hub`.
 
-**Always on (forever):**
+**24/7 continuous keep-alive (6-hour worker epoch recycling):**
 ```text
-Delegate VM keep-alive to an isolated `flash_lite` subagent (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Timer (4m)"`) and then stop calling tools (do not poll it).
-Give the subagent these exact instructions:
-- Do not inspect files, do not run `ls`, and never call `send_message`.
-- Never exit cleanly (exiting wakes the parent).
-- Loop forever on a 4-minute warm-cache cadence: run `sleep 240` in the background (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`, `Cwd: "/home/antigravity"`), stop calling tools until it finishes, reply with just "OK", and immediately start the next `sleep 240`.
+Spawn one `Keep-Alive Supervisor` subagent (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Supervisor"`) and immediately stop calling tools (never poll it).
+
+Give `Keep-Alive Supervisor` these exact instructions:
+- Never inspect files, never run shell commands, and never call `send_message` to your parent conversation (never wake the main chat).
+- Spawn one `Keep-Alive Worker (4m)` (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Worker (4m)"`) and stop calling tools until it finishes an epoch.
+- Whenever a worker finishes (`"EPOCH_DONE"` / idle), kill that finished worker (`manage_subagents` with `Action: "kill"` and its `ConversationIds`), immediately spawn a fresh `Keep-Alive Worker (4m)` with the same worker instructions, and stop calling tools.
+- Give every `Keep-Alive Worker (4m)` these exact instructions:
+  - Do not inspect files, do not run `ls`, and never call `send_message`.
+  - Run exactly 90 iterations (~6 hours) of `sleep 240` (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`, `Cwd: "/home/antigravity"`), stopping tool calls after launching each sleep and replying with just `"OK"` after each wakeup before starting the next `sleep 240`.
+  - After tick 90 completes, output `"EPOCH_DONE"` as your final response and stop calling tools (exiting automatically delivers `"EPOCH_DONE"` to `Keep-Alive Supervisor`).
 ```
 
-**With a stop time (e.g. `23:00 Europe/London`; set any daily start time in the Automations UI):**
+**Run until a stop time (e.g. `23:00 Europe/London` for this session; wake the conversation manually next time):**
 ```text
-Delegate VM keep-alive to an isolated `flash_lite` subagent (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Timer (4m)"`) and then stop calling tools (do not poll it).
-Give the subagent these exact instructions:
-- Do not inspect files, do not run `ls`, and never call `send_message`.
-- Check the current time (e.g. `TZ=Europe/London date +%H:%M`): if it is at or after 23:00, reply "Stopped at 23:00" and exit; otherwise run `sleep 240` in the background (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`, `Cwd: "/home/antigravity"`), stop calling tools until it finishes, reply with just "OK", and repeat.
+Spawn one `Keep-Alive Supervisor` subagent (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Supervisor"`) and immediately stop calling tools (never poll it).
+
+Give `Keep-Alive Supervisor` these exact instructions:
+- Never inspect files, never run shell commands, and never call `send_message` to your parent conversation.
+- Spawn one `Keep-Alive Worker (4m)` (`invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`, `TypeName: "self"`, `Role: "Keep-Alive Worker (4m)"`) and stop calling tools until it finishes.
+- If the worker finishes with `"STOP_TIME_REACHED"`, kill the worker (`manage_subagents` with `Action: "kill"` and its `ConversationIds`), output `"STOP_TIME_REACHED"`, and stop calling tools without spawning another worker.
+- Otherwise, when a worker finishes its 90-tick epoch (`"EPOCH_DONE"`), kill that finished worker (`manage_subagents` with `Action: "kill"` and its `ConversationIds`), immediately spawn a fresh `Keep-Alive Worker (4m)` with the same worker instructions, and stop calling tools.
+- Give every `Keep-Alive Worker (4m)` these exact instructions:
+  - Do not inspect files, do not run `ls`, and never call `send_message`.
+  - Run up to 90 iterations (~6 hours) on a 4-minute cadence: run `if [ "1$(TZ=Europe/London date +%H%M)" -ge 12300 ]; then echo STOP; else sleep 240; fi` (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`, `Cwd: "/home/antigravity"`), stopping tool calls while waiting.
+  - If the command outputs `STOP`, output `"STOP_TIME_REACHED"` as your final response and stop calling tools.
+  - Otherwise reply with just `"OK"` after each wakeup and start the next iteration; after iteration 90 completes, output `"EPOCH_DONE"` as your final response and stop calling tools.
 ```
-
-> **Note on wakes:** Keeping `send_message` disabled and never exiting in forever mode eliminates all parent/cross-session wakes during normal operation (the subagent only wakes the parent if it errors, or when a configured stop time is reached). Configure a daily start trigger in Antigravity's **Automations / Schedules** UI if you want scheduled start/stop windows; otherwise paste the prompt directly into the conversation hosting `agy-hub`.
-
-
