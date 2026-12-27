@@ -38,9 +38,7 @@ APP_NAME = PWA_LABEL or "Antigravity"
 APP_DESCRIPTION = (
     f"{PWA_LABEL} Agent Platform" if PWA_LABEL else "Antigravity Agent Platform"
 )
-CLOUDFLARED_TOKEN = (
-    os.environ.get("AGY_CLOUDFLARED_TOKEN") or os.environ.get("TUNNEL_TOKEN") or ""
-).strip()
+CLOUDFLARED_TOKEN = os.environ.get("AGY_CLOUDFLARED_TOKEN", "").strip()
 CLOUDFLARED_BIN = os.environ.get("AGY_CLOUDFLARED_BIN", "").strip()
 _ver_parts = ["4"]
 if PWA_ICON_COLOR:
@@ -990,7 +988,7 @@ async def supervise_cloudflared():
     bin_path = _resolve_cloudflared_bin()
     if not bin_path:
         logger.warning(
-            "AGY_CLOUDFLARED_TOKEN/TUNNEL_TOKEN is set, but cloudflared binary was not found (checked AGY_CLOUDFLARED_BIN, PATH, ~/.local/bin/cloudflared)."
+            "AGY_CLOUDFLARED_TOKEN is set, but cloudflared binary was not found (checked AGY_CLOUDFLARED_BIN, PATH, ~/.local/bin/cloudflared)."
         )
         return
 
