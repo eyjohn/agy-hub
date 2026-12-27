@@ -96,9 +96,14 @@ def _is_loopback_origin(norm_origin: str) -> bool:
 
 
 def is_cross_origin_allowed(
-    sec_fetch_site: str, client_origin: str | None, host_values: list[str]
+    sec_fetch_site: str,
+    client_origin: str | None,
+    host_values: list[str],
+    is_navigation: bool = False,
 ) -> bool:
-    if sec_fetch_site.lower() == "cross-site":
+    # Top-level GET navigations (links, bookmarks, PWA launch) are legitimately
+    # cross-site; only block cross-site subresource/fetch/WebSocket/POST requests.
+    if sec_fetch_site.lower() == "cross-site" and not is_navigation:
         return False
     if client_origin is not None and ALLOWED_ORIGINS:
         norm_origin = _normalize_origin(client_origin)
@@ -951,6 +956,7 @@ async def handle_client(client_reader, client_writer):
         host_values: list[str] = []
         ac_req_headers = ""
         is_upgrade = False
+        sec_fetch_mode = ""
 
         for line in header_lines[1:]:
             if b":" not in line:
@@ -962,6 +968,8 @@ async def handle_client(client_reader, client_writer):
                 sec_fetch_site = v_str.lower()
             elif k_low == b"sec-fetch-dest":
                 sec_fetch_dest = v_str.lower()
+            elif k_low == b"sec-fetch-mode":
+                sec_fetch_mode = v_str.lower()
             elif k_low == b"accept":
                 accept_parts.append(v_str.lower())
             elif k_low == b"origin":
@@ -979,7 +987,15 @@ async def handle_client(client_reader, client_writer):
 
         accept_val = ", ".join(accept_parts)
 
-        if not is_cross_origin_allowed(sec_fetch_site, client_origin, host_values):
+        is_navigation = (
+            method in ("GET", "HEAD")
+            and not is_upgrade
+            and sec_fetch_mode == "navigate"
+            and sec_fetch_dest == "document"
+        )
+        if not is_cross_origin_allowed(
+            sec_fetch_site, client_origin, host_values, is_navigation
+        ):
             logger.warning(
                 "Blocked cross-origin request: %s %s (origin=%r, sec_fetch_site=%r, hosts=%r)",
                 method,
