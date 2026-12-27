@@ -15,14 +15,14 @@ Minimal Antigravity (`agy` v1.6.2+) Web Hub + PWA Adapter setup for this headles
 
 ## Headless Auth Flow
 ```bash
-agy login --no-browser   # print Google sign-in URL and paste auth code
-agy login --status       # verify auth status
-agy logout               # clear saved credentials
+SSH_TTY=1 agy --app_data_dir=antigravity login --no-browser   # print Google sign-in URL and paste auth code
+SSH_TTY=1 agy --app_data_dir=antigravity login --status       # verify auth status
+SSH_TTY=1 agy --app_data_dir=antigravity logout               # clear saved credentials
 ```
 
 > **Note (`agy` v1.6.4):**
-> - Plain `agy login` writes to `~/.gemini/antigravity-cli/`, whereas `agy-hub.service` uses `--app_data_dir=antigravity` (`~/.gemini/antigravity/`). Pass `--app_data_dir=antigravity` to `agy login` if keeping them separated.
-> - Under `SSH_TTY=1` (file-based token storage), `agy --hub` currently does not auto-run `ChainedAuth` on startup to load `antigravity-oauth-token-unified` (unlike `agy login --status` / `agy models`). If the web UI shows signed out, sign in via the web app and `curl` the `http://localhost:...` OAuth callback URL on the host to complete the headless flow.
+> - Always pass `--app_data_dir=antigravity` so CLI auth matches `agy-hub.service` (`~/.gemini/antigravity/` instead of `~/.gemini/antigravity-cli/`).
+> - On a fresh host with `SSH_TTY=1`, `agy --hub` may still report `has_token=false` after CLI login if `~/.config/antigravity/credential-user-scope` does not exist yet. Completing the web UI login once (using `curl` on the `http://localhost:...` callback URL on headless hosts) creates `~/.config/antigravity/credential-user-scope`, after which `agy --hub --app_data_dir=antigravity` picks up the saved token automatically on restart (`has_token=true`, `valid=true`).
 
 ## Cutover / Service Control
 ```bash
