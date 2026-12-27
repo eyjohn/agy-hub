@@ -24,22 +24,43 @@ SSH_TTY=1 agy --app_data_dir=antigravity logout               # clear saved cred
 > - Always pass `--app_data_dir=antigravity` so CLI auth matches `agy-hub.service` (`~/.gemini/antigravity/` instead of `~/.gemini/antigravity-cli/`).
 > - On a fresh host with `SSH_TTY=1`, `agy --hub` may still report `has_token=false` after CLI login if `~/.config/antigravity/credential-user-scope` does not exist yet. Completing the web UI login once (using `curl` on the `http://localhost:...` callback URL on headless hosts) creates `~/.config/antigravity/credential-user-scope`, after which `agy --hub --app_data_dir=antigravity` picks up the saved token automatically on restart (`has_token=true`, `valid=true`).
 
-## Cutover / Service Control
+## Fresh Host Install (`agy-hub.service`)
 ```bash
-cp systemd/agy-hub.service systemd/agy-hub-proxy.service ~/.config/systemd/user/
-# Optional: customize per-host branding
-mkdir -p ~/.config/agy-hub-pwa
-cp systemd/config.env.example ~/.config/agy-hub-pwa/config.env
-# Enable user lingering so services auto-start without an active login session
+# 1. Install agy CLI
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
+
+# 2. Clone this repo (default systemd path assumes ~/git/agy-hub)
+mkdir -p ~/git && git clone https://github.com/eyjohn/agy-hub.git ~/git/agy-hub
+cd ~/git/agy-hub
+
+# 3. Install and enable the core Web Hub service (with user lingering for boot/headless auto-start)
+mkdir -p ~/.config/systemd/user
+cp systemd/agy-hub.service ~/.config/systemd/user/
 sudo loginctl enable-linger "$USER"
 systemctl --user daemon-reload
-systemctl --user enable --now agy-hub.service agy-hub-proxy.service
-systemctl --user status agy-hub.service agy-hub-proxy.service
+systemctl --user enable --now agy-hub.service
+systemctl --user status agy-hub.service
 ```
 
-> Update `ExecStart` in `~/.config/systemd/user/agy-hub-proxy.service` if this repo is cloned somewhere other than `~/git/agy-hub`.
+## Optional: PWA Adapter Proxy (`agy-hub-proxy.service`)
+Once `agy-hub.service` is running, you can optionally add the Python PWA adapter on port `4400` → `127.0.0.1:4401` (for PWA manifest/icons, per-host branding, and automatic `sessionToken` injection behind a reverse proxy):
+```bash
+# 1. Install the proxy unit
+cp systemd/agy-hub-proxy.service ~/.config/systemd/user/
+# Update ExecStart if the repo is cloned somewhere other than ~/git/agy-hub
 
-## Remote Deployment (Cloudflare Tunnel + Auto-start)
+# 2. Optional: customize per-host label and icon theme
+mkdir -p ~/.config/agy-hub-pwa
+cp systemd/config.env.example ~/.config/agy-hub-pwa/config.env
+
+# 3. Enable and start
+systemctl --user daemon-reload
+systemctl --user enable --now agy-hub-proxy.service
+systemctl --user status agy-hub-proxy.service
+```
+
+## Optional: Remote Deployment (Cloudflare Tunnel + Auto-start)
 For headless/remote hosts exposed through Cloudflare Tunnel (never commit `TUNNEL_TOKEN`):
 ```bash
 # 1. Install cloudflared (linux/amd64)
@@ -62,4 +83,3 @@ systemctl --user status cloudflared-agy-hub.service
 ```
 
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
-
