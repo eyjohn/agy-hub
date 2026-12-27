@@ -75,26 +75,41 @@ systemctl --user status agy-hub-proxy.service
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
 
 ## Optional: Antigravity Remote VM Keep-Alive (Template / Reference)
-This section is **Antigravity Remote VM–specific** (unlike the general Cloudflare Tunnel setup above). Antigravity Remote conversations do not expose the built-in `/schedule` timer tool—only shell commands—so this reference uses a 10-minute `sleep 600` timer.
+This section is **Antigravity Remote VM–specific** (unlike the general Cloudflare Tunnel setup above). Each Antigravity Remote conversation runs in its own isolated VM—activity in another conversation will **not** keep this VM awake. Remote conversations do not expose the built-in `/schedule` timer tool, only shell commands.
 
-When configuring this for a user, let them know they can either **run it all the time** or optionally provide **start/end times** (the **start time must be configured in the Automations UI**; the prompt only handles repeating and stopping).
+### Recommended pattern: isolated `flash_lite` subagent (`sleep 240`)
+Instead of looping in the main conversation (which re-sends the full setup history on every tick and clutters the chat), spawn a dedicated **`flash_lite` subagent** sharing this VM (`Workspace: "inherit"`):
+- **Tiny isolated context:** Only its own `sleep 240` + `"OK"` history is sent each tick.
+- **No main-chat noise:** It won't wake the parent unless it errors, exits, or calls `send_message`.
+- **4-minute warm-cache cadence (`sleep 240`):** Staying under the 5-minute prompt cache TTL keeps reads warm (~**90% off** / `0.10×` on Flash-Lite, or **95% off** / `0.05×` on Gemini 4). At 1/10 cache pricing with no write fee, 15 warm calls/hr (`1.5×` prompt cost/hr) is **4× cheaper** than 6 cold calls/hr at 10 min (`6.0×`/hr) and **2× cheaper** than 3 cold calls/hr at 20 min (`3.0×`/hr).
+
+When configuring this for a user, let them know they can either **run it all the time (forever)** or optionally provide **start/end times** (the **start time must be configured in the Automations UI**; the prompt only handles repeating and stopping).
 
 ### Recommended settings
-- **Interval:** Every `10` minutes (`sleep 600`)
+- **Interval:** Every `4` minutes (`sleep 240`, warm cache under 5-min TTL)
 - **Model:** `flash_lite` (lowest cost/overhead)
+- **Runner:** Isolated subagent sharing this VM (e.g., `invoke_subagent` with `Model: "flash_lite"`, `Workspace: "inherit"`)
 - **Start time (optional):** Set in the **Automations / Schedules** UI (e.g., daily at `07:00`)
 
 ### Reference prompts
 
 **Always on (forever):**
 ```text
-Do not inspect files or run any other command. Only run `sleep 600` in the background, reply "OK" when it finishes, and repeat forever.
+Do not inspect files, do not run ls, and do not send any messages to the parent agent.
+Your ONLY job is to keep this VM awake forever on a 4-minute warm-cache cadence:
+1. Run `sleep 240` as a background command (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`) using `run_command` with `Cwd: "/home/antigravity"`.
+2. Stop calling tools until the background command finishes and wakes you up.
+3. When it finishes, reply with just "OK" and immediately start the next `sleep 240` background command.
+4. Repeat forever. Never exit cleanly and never call `send_message`.
 ```
 
 **With a stop time (e.g. `23:00 Europe/London`; set the start time in the Automations UI):**
 ```text
-Do not inspect files or run any other command. Only check the current time (e.g. `TZ=Europe/London date +%H:%M`): if it is at or after 23:00, stop immediately. Otherwise run `sleep 600` in the background, reply "OK" when it finishes, and repeat.
+Do not inspect files, do not run ls, and do not send any messages to the parent agent.
+Only check the current time (e.g. `TZ=Europe/London date +%H:%M`): if it is at or after 23:00, stop immediately.
+Otherwise run `sleep 240` as a background command (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 300`), wait until it finishes, reply with just "OK", and repeat.
 ```
 
-> Configure the daily start trigger directly in Antigravity's **Automations / Schedules** UI (using `flash_lite`); it cannot be created automatically from inside the VM session.
+> Configure a daily start trigger directly in Antigravity's **Automations / Schedules** UI if you want scheduled start/stop windows; otherwise launch the `flash_lite` subagent directly inside the conversation hosting `agy-hub`.
+
 

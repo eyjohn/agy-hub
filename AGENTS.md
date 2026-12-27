@@ -42,8 +42,8 @@ Check whether this host is running inside an Antigravity Remote VM:
 [ "$(whoami)" = "antigravity" ] && [ -d /opt/antigravity ]
 ```
 If detected, mention the optional **scheduled keep-alive** idea from `README.md`:
-- Remote conversations pause idle VMs and do not expose the built-in `/schedule` tool, only shell commands.
-- Offer the **reference prompts** in `README.md` (10-minute `sleep 600` using `flash_lite`).
+- Remote conversations each run in their own isolated VM, pause when idle, and do not expose the built-in `/schedule` tool (only shell commands).
+- Offer the **isolated `flash_lite` subagent** pattern in `README.md` (4-minute warm-cache `sleep 240` loop sharing this VM, so it stays tiny and doesn't clutter the main chat).
 - Tell the user they can either run it **always on (forever)** or provide **start/end times** (noting that the **start time must be configured in the Automations UI**).
 - Do **not** start a keep-alive loop automatically unless the user asks.
 
