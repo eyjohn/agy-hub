@@ -846,9 +846,12 @@ const OFFLINE_HTML = `<!doctype html>
         .catch(() => {{}})
         .finally(() => {{ msgEl.textContent = 'Waiting for host…'; }});
       let checking = false;
+      let polls = 0;
       setInterval(() => {{
         if (checking) return;
         checking = true;
+        polls += 1;
+        if (msgEl.textContent.startsWith('Waiting')) msgEl.textContent = `Waiting for host… (${{polls}})`;
         fetch('/', {{ cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }}).then((r) => {{
           if (r.ok) location.reload();
           else checking = false;
