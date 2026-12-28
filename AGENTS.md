@@ -33,7 +33,10 @@ Ask the user if they want the optional Python PWA adapter (`127.0.0.1:4400` when
    - **Hue shift** (`AGY_PWA_HUE_SHIFT`) — fallback rotation `0`–`360` if no hex color is set
    - **Logo style** (`AGY_PWA_LOGO_STYLE`) — `flat` (default) or `gradient`
    - **Gradient filter** (`AGY_PWA_FILTER`) — CSS filter for the in-app gradient logo (e.g. `grayscale(1) brightness(1.25) contrast(1.1)`)
-   - **Wake URL** (`AGY_REMOTE_WAKE_URL`) — optional offline **Wake VM** button URL for `/sw.js`; if omitted, auto-defaults to `https://antigravity.google.com/` when running inside an Antigravity Remote VM, and is omitted on local/VPS hosts
+   - **Wake URL & Mode** (`AGY_REMOTE_WAKE_URL`, `AGY_REMOTE_WAKE_MODE`, `AGY_REMOTE_WAKE_MESSAGE`) — prompt the user for offline auto-wake or infer from context:
+     - `AGY_REMOTE_WAKE_URL`: wake endpoint/URL (auto-defaults to `https://antigravity.google.com/` on Antigravity Remote VMs; `""` elsewhere)
+     - `AGY_REMOTE_WAKE_MODE`: `manual` (default; shows **Wake VM** link + **Retry**) or `auto` (SW fires `fetch(WAKE_URL, {mode:'no-cors'})` and polls `/` every 2.5s to reload; use `auto` when a non-interactive wake endpoint like `agent-wake` or Cloud Run `remote-agy-wake` is configured)
+     - `AGY_REMOTE_WAKE_MESSAGE`: optional offline card text override
 3. Enable and start `agy-hub-proxy.service` via `systemctl --user daemon-reload && systemctl --user enable --now agy-hub-proxy.service`.
 
 ## 3. Optional: Remote Exposure via Cloudflare Tunnel (`cloudflared`)

@@ -41,6 +41,10 @@ _IS_REMOTE_VM = os.environ.get("USER") == "antigravity" and os.path.isdir("/opt/
 REMOTE_WAKE_URL = os.environ.get("AGY_REMOTE_WAKE_URL", "").strip() or (
     "https://antigravity.google.com/" if _IS_REMOTE_VM else ""
 )
+REMOTE_WAKE_MODE = os.environ.get("AGY_REMOTE_WAKE_MODE", "manual").strip().lower()
+if REMOTE_WAKE_MODE not in ("auto", "manual"):
+    REMOTE_WAKE_MODE = "manual"
+REMOTE_WAKE_MESSAGE = os.environ.get("AGY_REMOTE_WAKE_MESSAGE", "").strip()
 if PWA_LOGO_STYLE not in ("flat", "gradient"):
     PWA_LOGO_STYLE = "flat"
 APP_NAME = PWA_LABEL or "Antigravity"
@@ -774,10 +778,23 @@ async def close_writer(writer):
 
 
 _WAKE_URL_JS = json.dumps(REMOTE_WAKE_URL)
+_WAKE_MODE_JS = json.dumps(REMOTE_WAKE_MODE)
+_WAKE_MSG_JS = json.dumps(
+    REMOTE_WAKE_MESSAGE
+    or (
+        "Waking host VM… this page will reload automatically once online."
+        if REMOTE_WAKE_MODE == "auto" and REMOTE_WAKE_URL
+        else "The host VM appears asleep or unreachable. Wake the VM, then retry."
+    )
+)
+_WAKE_BTN_JS = json.dumps("Wake VM")
 _APP_NAME_JS = json.dumps(APP_NAME)
 
 SW_SCRIPT = f"""
 const WAKE_URL = {_WAKE_URL_JS};
+const WAKE_MODE = {_WAKE_MODE_JS};
+const WAKE_MSG = {_WAKE_MSG_JS};
+const WAKE_BTN = {_WAKE_BTN_JS};
 const APP_NAME = {_APP_NAME_JS};
 
 const OFFLINE_HTML = `<!doctype html>
@@ -800,12 +817,22 @@ const OFFLINE_HTML = `<!doctype html>
 <body>
   <div class="card">
     <h1>${{APP_NAME}} is offline</h1>
-    <p>The host VM appears asleep or unreachable. Open the remote session, click <b>Terminal</b> (or any action) to boot the VM, then press Back and retry.</p>
+    <p id="msg">${{WAKE_MSG}}</p>
     <div class="actions">
-      ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">Wake VM</a>` : ''}}
+      ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">${{WAKE_BTN}}</a>` : ''}}
       <button onclick="location.reload()">Retry</button>
     </div>
   </div>
+  <script>
+    if (WAKE_URL && WAKE_MODE === 'auto') {{
+      fetch(WAKE_URL, {{ mode: 'no-cors' }}).catch(() => {{}});
+      setInterval(() => {{
+        fetch('/', {{ cache: 'no-store' }}).then((r) => {{
+          if (r.ok) location.reload();
+        }}).catch(() => {{}});
+      }}, 2500);
+    }}
+  </script>
 </body>
 </html>`;
 
