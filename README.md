@@ -65,15 +65,15 @@ systemctl --user status agy-hub.service
 ```
 
 ## Recommended: Install `agent-ctl`
-[`agent-ctl`](https://github.com/eyjohn/agent-ctl) is a CLI for managing Antigravity conversations across workspaces and running one-shot model calls against the local hub. It auto-discovers the hub via `~/.gemini/*/daemon/hub_*.json` (override with `--hub-config`). Requires `uv`.
+[`agent-ctl`](https://github.com/eyjohn/agent-ctl) is a zero-dependency Go CLI for managing Antigravity conversations across workspaces and running one-shot model calls against the local hub. It auto-discovers the hub via `~/.gemini/*/daemon/hub_*.json` (override with `--hub-config`). Requires Go.
 ```bash
 git clone https://github.com/eyjohn/agent-ctl.git ~/git/agent-ctl
 cd ~/git/agent-ctl
-uv tool install --editable .   # installs to ~/.local/bin/agent-ctl
+make install   # builds and installs to ~/.local/bin/agent-ctl
 ln -sfn "$(pwd)/skill" ~/.gemini/config/skills/agent-ctl   # optional: agent skill
 agent-ctl --help
 ```
-Update with `git pull` (editable install).
+Update with `git pull && make install`.
 
 ## Optional: PWA Adapter Proxy (`agy-hub-proxy.service`)
 Once `agy-hub.service` is running, you can optionally add the Python PWA adapter on port `4400` → `127.0.0.1:4401` (for PWA manifest/icons, per-host branding, and automatic `sessionToken` injection behind a reverse proxy):

@@ -46,7 +46,7 @@ Ask the user if they want to expose `agy-hub-proxy` remotely via Cloudflare Tunn
   - Keep port `4400` behind WireGuard / Cloudflare Access SSO; do not expose it directly to WAN.
 
 ## 4. Recommended: Install `agent-ctl`
-Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `uv tool install --editable .` (installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
+Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `make install` (needs Go; installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
 
 ## 5. Antigravity Remote VM Check & Optional Keep-Alive Follow-Up
 Check whether this host is running inside an Antigravity Remote VM:
