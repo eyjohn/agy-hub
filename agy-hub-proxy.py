@@ -788,15 +788,17 @@ _WAKE_MSG_JS = json.dumps(
         else "The host VM appears asleep or unreachable. Wake the VM, then retry."
     )
 )
-_WAKE_BTN_JS = json.dumps("Wake VM")
 _APP_NAME_JS = json.dumps(APP_NAME)
+_LOGO_URI_JS = json.dumps(
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 113 113'%3E%3Cpath fill='%234285F4' d='M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z'/%3E%3C/svg%3E"
+)
 
 SW_SCRIPT = f"""
 const WAKE_URL = {_WAKE_URL_JS};
 const WAKE_MODE = {_WAKE_MODE_JS};
 const WAKE_MSG = {_WAKE_MSG_JS};
-const WAKE_BTN = {_WAKE_BTN_JS};
 const APP_NAME = {_APP_NAME_JS};
+const LOGO_URI = {_LOGO_URI_JS};
 
 const OFFLINE_HTML = `<!doctype html>
 <html lang="en">
@@ -805,33 +807,59 @@ const OFFLINE_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${{APP_NAME}} — Offline</title>
 <style>
-  body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e5e7eb;font:15px/1.5 system-ui,sans-serif;padding:20px}}
-  .card{{max-width:420px;background:#111827;border:1px solid #1f2937;border-radius:14px;padding:24px;box-shadow:0 12px 32px rgba(0,0,0,.4)}}
-  h1{{margin:0 0 8px;font-size:18px}}
-  p{{margin:0 0 16px;color:#9ca3af}}
-  .actions{{display:flex;gap:10px;flex-wrap:wrap}}
-  a.btn,button{{appearance:none;border:0;border-radius:10px;padding:10px 16px;font:600 14px system-ui,sans-serif;cursor:pointer;text-decoration:none}}
-  a.btn{{background:#2563eb;color:#fff}}
-  button{{background:#1f2937;color:#e5e7eb}}
+  :root{{--bg:#0a0a0a;--card:#141414;--border:#262626;--fg:#fafafa;--muted:#a1a1aa;--btn-bg:#fafafa;--btn-fg:#0a0a0a;--sec-bg:#262626;--sec-fg:#fafafa}}
+  @media (prefers-color-scheme:light){{:root{{--bg:#fafafa;--card:#ffffff;--border:#e4e4e7;--fg:#09090b;--muted:#71717a;--btn-bg:#09090b;--btn-fg:#fafafa;--sec-bg:#f4f4f5;--sec-fg:#09090b}}}}
+  *{{box-sizing:border-box}}
+  body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:20px}}
+  .card{{width:100%;max-width:400px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px}}
+  .brand{{display:flex;align-items:center;gap:10px;margin-bottom:16px}}
+  .brand img{{width:28px;height:28px;border-radius:6px}}
+  .brand span{{font-size:16px;font-weight:600;letter-spacing:-.01em}}
+  p{{margin:0 0 12px;color:var(--muted)}}
+  .status{{font-size:12px;color:var(--muted);margin-bottom:18px;font-variant-numeric:tabular-nums}}
+  .actions{{display:flex;gap:8px;flex-wrap:wrap}}
+  a.btn,button{{appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}}
+  a.btn{{background:var(--btn-bg);color:var(--btn-fg)}}
+  button{{background:var(--sec-bg);color:var(--sec-fg)}}
 </style>
 </head>
 <body>
   <div class="card">
-    <h1>${{APP_NAME}} is offline</h1>
-    <p id="msg">${{WAKE_MSG}}</p>
+    <div class="brand">
+      <img src="${{LOGO_URI}}" alt="" />
+      <span>${{APP_NAME}}</span>
+    </div>
+    <p>${{WAKE_MSG}}</p>
+    <div class="status" id="status">Offline</div>
     <div class="actions">
-      ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">${{WAKE_BTN}}</a>` : ''}}
-      <button onclick="location.reload()">Retry</button>
+      ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">Wake VM</a>` : ''}}
+      <button id="retry" onclick="location.reload()">Retry</button>
     </div>
   </div>
   <script>
-    if (WAKE_URL && WAKE_MODE === 'auto') {{
-      fetch(WAKE_URL, {{ mode: 'no-cors' }}).catch(() => {{}});
-      setInterval(() => {{
-        fetch('/', {{ cache: 'no-store' }}).then((r) => {{
-          if (r.ok) location.reload();
-        }}).catch(() => {{}});
-      }}, 2500);
+    const wakeUrl = ${{JSON.stringify(WAKE_URL)}};
+    const wakeMode = ${{JSON.stringify(WAKE_MODE)}};
+    const statusEl = document.getElementById('status');
+    if (wakeUrl && wakeMode === 'auto') {{
+      statusEl.textContent = 'Sending wake request…';
+      fetch(wakeUrl, {{ mode: 'no-cors', cache: 'no-store' }}).catch(() => {{}});
+      let sec = 3;
+      let checking = false;
+      const tick = () => {{
+        if (checking) return;
+        if (sec <= 0) {{
+          checking = true;
+          statusEl.textContent = 'Checking connection…';
+          fetch('/', {{ cache: 'no-store' }}).then((r) => {{
+            if (r.ok) location.reload();
+            else {{ sec = 3; checking = false; }}
+          }}).catch(() => {{ sec = 3; checking = false; }});
+        }} else {{
+          statusEl.textContent = 'Rechecking in ' + sec + 's…';
+          sec -= 1;
+        }}
+      }};
+      setTimeout(() => {{ tick(); setInterval(tick, 1000); }}, 800);
     }}
   </script>
 </body>
