@@ -869,8 +869,8 @@ const OFFLINE_HTML = `<!doctype html>
         checking = true;
         polls += 1;
         if (msgEl.textContent.startsWith('Waiting')) msgEl.textContent = `Waiting for host… (${{polls}})`;
-        fetch('/', {{ cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }}).then((r) => {{
-          if (r.ok && r.headers.get('X-Agy-Hub-Proxy') === 'active') location.reload();
+        fetch('/', {{ cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }}).then((r) => {{
+          if (r.type === 'opaqueredirect' || (r.ok && r.headers.get('X-Agy-Hub-Proxy') === 'active')) location.reload();
           else checking = false;
         }}).catch(() => {{ checking = false; }});
       }}, 2500);
@@ -890,8 +890,8 @@ self.addEventListener('fetch', (event) => {{
   const reqUrl = new URL(event.request.url);
   if (reqUrl.pathname.startsWith('/cdn-cgi/') || reqUrl.searchParams.has('no-sw')) return;
   event.respondWith(
-    fetch(event.request).then((res) => {{
-      if (res.ok && res.headers.get('X-Agy-Hub-Proxy') === 'active') {{
+    fetch(event.request, {{ redirect: 'manual' }}).then((res) => {{
+      if (res.type === 'opaqueredirect' || (res.ok && res.headers.get('X-Agy-Hub-Proxy') === 'active')) {{
         return res;
       }}
       return new Response(OFFLINE_HTML, {{ status: 503, headers: {{ 'Content-Type': 'text/html; charset=utf-8' }} }});
