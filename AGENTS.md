@@ -65,4 +65,4 @@ If detected, mention the optional **VM keep-alive** pattern from `README.md`:
 
 ## 6. Repo Hygiene
 - Keep `systemd/*.service` templates host-agnostic.
-- Never print, log, or commit `AGY_CLOUDFLARED_TOKEN` or OAuth token files.
+- Never commit `AGY_CLOUDFLARED_TOKEN` or OAuth token files.
