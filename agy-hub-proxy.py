@@ -110,8 +110,9 @@ def is_cross_origin_allowed(
     is_navigation: bool = False,
 ) -> bool:
     # Top-level GET navigations (links, bookmarks, PWA launch) are legitimately
-    # cross-site; only block cross-site subresource/fetch/WebSocket/POST requests.
-    if sec_fetch_site.lower() == "cross-site" and not is_navigation:
+    # cross-site; only block cross-site subresource/fetch/WebSocket/POST requests
+    # that carry a foreign Origin header.
+    if sec_fetch_site.lower() == "cross-site" and not is_navigation and client_origin is not None:
         return False
     if client_origin is not None and ALLOWED_ORIGINS:
         norm_origin = _normalize_origin(client_origin)
