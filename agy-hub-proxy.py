@@ -783,9 +783,9 @@ _WAKE_MODE_JS = json.dumps(REMOTE_WAKE_MODE)
 _WAKE_MSG_JS = json.dumps(
     REMOTE_WAKE_MESSAGE
     or (
-        "Waking host VM… this page will reload automatically once online."
+        "Waking and waiting…"
         if REMOTE_WAKE_MODE == "auto" and REMOTE_WAKE_URL
-        else "The host VM appears asleep or unreachable. Wake the VM, then retry."
+        else "The host VM appears asleep or unreachable."
     )
 )
 _APP_NAME_JS = json.dumps(APP_NAME)
@@ -832,7 +832,6 @@ const OFFLINE_HTML = `<!doctype html>
       <span>${{APP_NAME}}</span>
     </div>
     <p>${{WAKE_MSG}}</p>
-    <div class="status" id="status">Offline</div>
     <div class="actions">
       ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">Wake VM</a>` : ''}}
       <button id="retry" onclick="location.reload()">Retry</button>
@@ -841,27 +840,17 @@ const OFFLINE_HTML = `<!doctype html>
   <script>
     const wakeUrl = ${{JSON.stringify(WAKE_URL)}};
     const wakeMode = ${{JSON.stringify(WAKE_MODE)}};
-    const statusEl = document.getElementById('status');
     if (wakeUrl && wakeMode === 'auto') {{
-      statusEl.textContent = 'Sending wake request…';
       fetch(wakeUrl, {{ mode: 'no-cors', cache: 'no-store' }}).catch(() => {{}});
-      let sec = 3;
       let checking = false;
-      const tick = () => {{
+      setInterval(() => {{
         if (checking) return;
-        if (sec <= 0) {{
-          checking = true;
-          statusEl.textContent = 'Checking connection…';
-          fetch('/', {{ cache: 'no-store' }}).then((r) => {{
-            if (r.ok) location.reload();
-            else {{ sec = 3; checking = false; }}
-          }}).catch(() => {{ sec = 3; checking = false; }});
-        }} else {{
-          statusEl.textContent = 'Rechecking in ' + sec + 's…';
-          sec -= 1;
-        }}
-      }};
-      setTimeout(() => {{ tick(); setInterval(tick, 1000); }}, 800);
+        checking = true;
+        fetch('/', {{ cache: 'no-store' }}).then((r) => {{
+          if (r.ok) location.reload();
+          else checking = false;
+        }}).catch(() => {{ checking = false; }});
+      }}, 2500);
     }}
   </script>
 </body>
