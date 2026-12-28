@@ -62,8 +62,18 @@ def _refresh_token() -> str:
     return json.loads(after)["token"]["access_token"]
 
 
-@app.route("/", methods=["GET", "POST"])
+@app.after_request
+def _cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return resp
+
+
+@app.route("/", methods=["GET", "POST", "OPTIONS"])
 def wake():
+    if request.method == "OPTIONS":
+        return ("", 204)
     body = request.get_json(silent=True) or {}
     convo_id = (
         body.get("cascadeId")
