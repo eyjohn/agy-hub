@@ -37,6 +37,12 @@ PWA_ICON_COLOR = (
 )
 PWA_FILTER = os.environ.get("AGY_PWA_FILTER", "").strip()
 PWA_LOGO_STYLE = os.environ.get("AGY_PWA_LOGO_STYLE", "flat").strip().lower()
+REMOTE_WAKE_CONVO_ID = os.environ.get("AGY_REMOTE_WAKE_CONVO_ID", "").strip()
+REMOTE_WAKE_URL = os.environ.get("AGY_REMOTE_WAKE_URL", "").strip() or (
+    f"https://antigravity.google.com/c/{REMOTE_WAKE_CONVO_ID}"
+    if REMOTE_WAKE_CONVO_ID
+    else "https://antigravity.google.com/"
+)
 if PWA_LOGO_STYLE not in ("flat", "gradient"):
     PWA_LOGO_STYLE = "flat"
 APP_NAME = PWA_LABEL or "Antigravity"
@@ -769,16 +775,59 @@ async def close_writer(writer):
         pass
 
 
-SW_SCRIPT = """
-self.addEventListener('install', (event) => {
+_WAKE_URL_JS = json.dumps(REMOTE_WAKE_URL)
+_APP_NAME_JS = json.dumps(APP_NAME)
+
+SW_SCRIPT = f"""
+const WAKE_URL = {_WAKE_URL_JS};
+const APP_NAME = {_APP_NAME_JS};
+
+const OFFLINE_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${{APP_NAME}} — Offline</title>
+<style>
+  body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e5e7eb;font:15px/1.5 system-ui,sans-serif;padding:20px}}
+  .card{{max-width:420px;background:#111827;border:1px solid #1f2937;border-radius:14px;padding:24px;box-shadow:0 12px 32px rgba(0,0,0,.4)}}
+  h1{{margin:0 0 8px;font-size:18px}}
+  p{{margin:0 0 16px;color:#9ca3af}}
+  .actions{{display:flex;gap:10px;flex-wrap:wrap}}
+  a.btn,button{{appearance:none;border:0;border-radius:10px;padding:10px 16px;font:600 14px system-ui,sans-serif;cursor:pointer;text-decoration:none}}
+  a.btn{{background:#2563eb;color:#fff}}
+  button{{background:#1f2937;color:#e5e7eb}}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>${{APP_NAME}} is offline</h1>
+    <p>The host VM appears asleep or unreachable. Open the remote session, click <b>Terminal</b> (or any action) to boot the VM, then press Back and retry.</p>
+    <div class="actions">
+      <a class="btn" href="${{WAKE_URL}}">Wake VM</a>
+      <button onclick="location.reload()">Retry</button>
+    </div>
+  </div>
+</body>
+</html>`;
+
+self.addEventListener('install', (event) => {{
   self.skipWaiting();
-});
-self.addEventListener('activate', (event) => {
+}});
+self.addEventListener('activate', (event) => {{
   event.waitUntil(self.clients.claim());
-});
-self.addEventListener('fetch', (event) => {
-  // Pass-through
-});
+}});
+self.addEventListener('fetch', (event) => {{
+  if (event.request.mode !== 'navigate') return;
+  event.respondWith(
+    fetch(event.request).then((res) => {{
+      if (res.status >= 502 && res.status <= 504) {{
+        return new Response(OFFLINE_HTML, {{ status: 503, headers: {{ 'Content-Type': 'text/html; charset=utf-8' }} }});
+      }}
+      return res;
+    }}).catch(() => new Response(OFFLINE_HTML, {{ status: 503, headers: {{ 'Content-Type': 'text/html; charset=utf-8' }} }}))
+  );
+}});
 """
 
 _FAVICON_FILL = (
