@@ -817,8 +817,7 @@ const OFFLINE_HTML = `<!doctype html>
   .brand{{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px}}
   .brand img{{width:28px;height:28px;border-radius:6px}}
   .brand span{{font-size:16px;font-weight:600;letter-spacing:-.01em}}
-  p{{margin:0 0 12px;color:var(--muted)}}
-  .status{{font-size:12px;color:var(--muted);margin-bottom:18px;font-variant-numeric:tabular-nums}}
+  p{{margin:0 0 18px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
   .actions{{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}}
   a.btn,button{{appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}}
   a.btn{{background:var(--btn-bg);color:var(--btn-fg)}}
@@ -831,7 +830,7 @@ const OFFLINE_HTML = `<!doctype html>
       <img src="${{LOGO_URI}}" alt="" />
       <span>${{APP_NAME}}</span>
     </div>
-    <p>${{WAKE_MSG}}</p>
+    <p id="msg">${{WAKE_MSG}}</p>
     <div class="actions">
       ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">Wake VM</a>` : ''}}
       <button id="retry" onclick="location.reload()">Retry</button>
@@ -840,8 +839,12 @@ const OFFLINE_HTML = `<!doctype html>
   <script>
     const wakeUrl = ${{JSON.stringify(WAKE_URL)}};
     const wakeMode = ${{JSON.stringify(WAKE_MODE)}};
+    const msgEl = document.getElementById('msg');
     if (wakeUrl && wakeMode === 'auto') {{
-      fetch(wakeUrl, {{ mode: 'no-cors', cache: 'no-store' }}).catch(() => {{}});
+      msgEl.textContent = 'Waking VM…';
+      fetch(wakeUrl, {{ mode: 'no-cors', cache: 'no-store' }})
+        .catch(() => {{}})
+        .finally(() => {{ msgEl.textContent = 'Waiting for host…'; }});
       let checking = false;
       setInterval(() => {{
         if (checking) return;
