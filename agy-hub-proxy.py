@@ -849,7 +849,7 @@ const OFFLINE_HTML = `<!doctype html>
       setInterval(() => {{
         if (checking) return;
         checking = true;
-        fetch('/', {{ cache: 'no-store' }}).then((r) => {{
+        fetch('/', {{ cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }}).then((r) => {{
           if (r.ok) location.reload();
           else checking = false;
         }}).catch(() => {{ checking = false; }});
