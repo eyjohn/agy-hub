@@ -869,8 +869,8 @@ const OFFLINE_HTML = `<!doctype html>
         checking = true;
         polls += 1;
         if (msgEl.textContent.startsWith('Waiting')) msgEl.textContent = `Waiting for host… (${{polls}})`;
-        fetch('/', {{ cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }}).then((r) => {{
-          if (r.ok) location.reload();
+        fetch('/', {{ cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }}).then((r) => {{
+          if (r.ok && r.headers.get('X-Agy-Hub-Proxy') === 'active') location.reload();
           else checking = false;
         }}).catch(() => {{ checking = false; }});
       }}, 2500);
@@ -889,7 +889,10 @@ self.addEventListener('fetch', (event) => {{
   if (event.request.mode !== 'navigate') return;
   event.respondWith(
     fetch(event.request).then((res) => {{
-      if (res.status >= 502 && res.status <= 504) {{
+      const isCfAccess = res.redirected && res.url.includes('cloudflareaccess.com');
+      const isDownStatus = res.status === 530 || (res.status >= 502 && res.status <= 504);
+      const isFake200 = res.ok && !isCfAccess && res.type === 'basic' && res.headers.get('X-Agy-Hub-Proxy') !== 'active';
+      if (isDownStatus || isFake200) {{
         return new Response(OFFLINE_HTML, {{ status: 503, headers: {{ 'Content-Type': 'text/html; charset=utf-8' }} }});
       }}
       return res;
