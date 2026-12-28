@@ -9,12 +9,20 @@ Instructions for agents helping a user bootstrap `agy-hub` on a Linux host.
    ```
 2. Ensure user `systemd` lingering is enabled for headless/boot auto-start:
    ```bash
-   sudo loginctl enable-linger "$USER"
+   loginctl enable-linger "$USER"
    ```
-3. Install and start `systemd/agy-hub.service` under `~/.config/systemd/user/` (keeps `--app_data_dir=antigravity` → `~/.gemini/antigravity/`).
+3. Install and start `systemd/agy-hub.service` under `~/.config/systemd/user/` (keeps `--app_data_dir=antigravity` → `~/.gemini/antigravity/` and sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`).
 4. **Offer to assist the user directly with headless CLI auth (`--no-browser`)**:
-   - Offer to run `SSH_TTY=1 ~/.local/bin/agy --app_data_dir=antigravity login --no-browser` on the host for them, paste the printed Google sign-in URL into chat, and feed the authorization code they return back into the waiting process's `stdin` (or let them run the command directly in their own terminal if they prefer), then verify with `SSH_TTY=1 ~/.local/bin/agy --app_data_dir=antigravity login --status` and restart `agy-hub.service`.
-   - See `README.md` for the `agy` v1.6.4 `~/.config/antigravity/credential-user-scope` caveat: if `agy-hub` still reports `has_token=false` after CLI login, offer to finish the one-time web UI sign-in for them by having them paste the `http://localhost:...` OAuth redirect URL so you can `curl` it locally on the host.
+   - Offer to run `SSH_TTY=1 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true ~/.local/bin/agy --app_data_dir=antigravity login --no-browser` on the host for them, paste the printed Google sign-in URL into chat, and feed the authorization code they return back into the waiting process's `stdin` (or let them run the command directly in their own terminal if they prefer).
+   - **Copy (do NOT move)** the generated token files from `~/.gemini/antigravity/` to `~/.gemini/` so `agy --hub` picks them up while `agy login --status` keeps working:
+     ```bash
+     cp -p ~/.gemini/antigravity/antigravity-oauth-token-unified ~/.gemini/jetski-standalone-oauth-token-unified
+     cp -p ~/.gemini/antigravity/antigravity-oauth-token-unified-session ~/.gemini/jetski-standalone-oauth-token-unified-session
+     chmod 600 ~/.gemini/jetski-standalone-oauth-token-unified*
+     ```
+     (Check the actual suffix if a future `agy` version changes it; `jetski-standalone-oauth-token<suffix>` must live directly in `~/.gemini/`, not `~/.gemini/antigravity/`.)
+   - Restart `agy-hub.service`, verify CLI status with `SSH_TTY=1 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true ~/.local/bin/agy --app_data_dir=antigravity login --status`, and verify hub status in `~/.gemini/antigravity/cli.log` (`has_token=true`, `valid=true`).
+   - **Fallback:** Only if `agy-hub` still reports `has_token=false` after copying the files and restarting, offer to finish the one-time web UI sign-in by having them paste the `http://localhost:...` OAuth redirect URL so you can `curl` it locally on the host.
 
 ## 2. Optional: Install PWA Adapter Proxy (`agy-hub-proxy.service`)
 Ask the user if they want the optional Python PWA adapter (`127.0.0.1:4400` when using bundled `cloudflared`, or `0.0.0.0:4400` for LAN/WireGuard, configurable via `AGY_BIND_HOST` → `127.0.0.1:4401`). If yes:
@@ -38,7 +46,7 @@ Ask the user if they want to expose `agy-hub-proxy` remotely via Cloudflare Tunn
   - Keep port `4400` behind WireGuard / Cloudflare Access SSO; do not expose it directly to WAN.
 
 ## 4. Recommended: Install `agent-ctl`
-Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `make install` (needs Go; installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
+Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `uv tool install --editable .` (installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
 
 ## 5. Antigravity Remote VM Check & Optional Keep-Alive Follow-Up
 Check whether this host is running inside an Antigravity Remote VM:

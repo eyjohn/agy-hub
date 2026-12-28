@@ -11,7 +11,7 @@ Clone https://github.com/eyjohn/agy-hub.git to ~/agy-hub (if not already present
 
 ## Architecture
 - `agy-hub.service` — `agy --hub --hub-port 4401 --app_data_dir=antigravity` (`~/.gemini/antigravity/`).
-  - Uses `SSH_TTY=1` for file-backed OAuth tokens (no desktop keyring dependency).
+  - Uses `SSH_TTY=1` and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` for file-backed OAuth tokens (no desktop keyring dependency).
   - Uses `TERM=unknown` for non-PTY daemon mode.
   - Waits briefly for `daily-cloudcode-pa.googleapis.com` DNS before starting.
 - `agy-hub-proxy.service` — Pure-stdlib Python PWA adapter (`agy-hub-proxy.py`) on `127.0.0.1:4400` (automatically when `AGY_CLOUDFLARED_TOKEN` is set) or `0.0.0.0:4400` otherwise (overridable via `AGY_BIND_HOST`) → `127.0.0.1:4401`.
@@ -22,14 +22,28 @@ Clone https://github.com/eyjohn/agy-hub.git to ~/agy-hub (if not already present
 
 ## Headless Auth Flow
 ```bash
-SSH_TTY=1 agy --app_data_dir=antigravity login --no-browser   # print Google sign-in URL and paste auth code
-SSH_TTY=1 agy --app_data_dir=antigravity login --status       # verify auth status
-SSH_TTY=1 agy --app_data_dir=antigravity logout               # clear saved credentials
+# 1. Authenticate via CLI
+SSH_TTY=1 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true agy --app_data_dir=antigravity login --no-browser
+
+# 2. Copy (do NOT move) the token files to the path agy --hub reads
+cp -p ~/.gemini/antigravity/antigravity-oauth-token-unified ~/.gemini/jetski-standalone-oauth-token-unified
+cp -p ~/.gemini/antigravity/antigravity-oauth-token-unified-session ~/.gemini/jetski-standalone-oauth-token-unified-session
+chmod 600 ~/.gemini/jetski-standalone-oauth-token-unified*
+
+# 3. Restart hub and verify both CLI and hub status
+systemctl --user restart agy-hub.service
+SSH_TTY=1 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true agy --app_data_dir=antigravity login --status
+grep -E 'has_token|get_auth_status' ~/.gemini/antigravity/cli.log | tail -n 5
+
+# Clear saved credentials
+SSH_TTY=1 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true agy --app_data_dir=antigravity logout
 ```
 
 > **Note (`agy` v1.6.4):**
 > - Always pass `--app_data_dir=antigravity` so CLI auth matches `agy-hub.service` (`~/.gemini/antigravity/` instead of `~/.gemini/antigravity-cli/`).
-> - On a fresh host with `SSH_TTY=1`, `agy --hub` may still report `has_token=false` after CLI login if `~/.config/antigravity/credential-user-scope` does not exist yet. Completing the web UI login once (using `curl` on the `http://localhost:...` callback URL on headless hosts) creates `~/.config/antigravity/credential-user-scope`, after which `agy --hub --app_data_dir=antigravity` picks up the saved token automatically on restart (`has_token=true`, `valid=true`).
+> - CLI login writes `~/.gemini/antigravity/antigravity-oauth-token-unified` (and the 0-byte `-session` file), whereas `agy --hub --app_data_dir=antigravity` reads `~/.gemini/jetski-standalone-oauth-token-unified` (and `-session`) directly under **`~/.gemini/`**—not `~/.gemini/antigravity/`.
+> - **Copy, do not move**, the token files so `agy login --status` continues to report signed-in status. Once copied and `agy-hub.service` is restarted, the hub reports `has_token=true` and `valid=true` without needing `~/.config/antigravity/credential-user-scope` or a separate web UI sign-in.
+> - **Fallback:** If a future `agy` version still reports `has_token=false`, complete the one-time web UI sign-in by curling the `http://localhost:...` OAuth callback URL locally on the host.
 
 ## Fresh Host Install (`agy-hub.service`)
 ```bash
@@ -44,22 +58,22 @@ cd ~/agy-hub
 # 3. Install and enable the core Web Hub service (with user lingering for boot/headless auto-start)
 mkdir -p ~/.config/systemd/user
 cp systemd/agy-hub.service ~/.config/systemd/user/
-sudo loginctl enable-linger "$USER"
+loginctl enable-linger "$USER"   # prefix with sudo if required on your host
 systemctl --user daemon-reload
 systemctl --user enable --now agy-hub.service
 systemctl --user status agy-hub.service
 ```
 
 ## Recommended: Install `agent-ctl`
-[`agent-ctl`](https://github.com/eyjohn/agent-ctl) is a zero-dependency Go CLI for managing Antigravity conversations across workspaces and running one-shot model calls against the local hub. It auto-discovers the hub via `~/.gemini/*/daemon/hub_*.json` (override with `--hub-config`). Requires Go.
+[`agent-ctl`](https://github.com/eyjohn/agent-ctl) is a CLI for managing Antigravity conversations across workspaces and running one-shot model calls against the local hub. It auto-discovers the hub via `~/.gemini/*/daemon/hub_*.json` (override with `--hub-config`). Requires `uv`.
 ```bash
 git clone https://github.com/eyjohn/agent-ctl.git ~/git/agent-ctl
 cd ~/git/agent-ctl
-make install   # builds and installs to ~/.local/bin/agent-ctl
+uv tool install --editable .   # installs to ~/.local/bin/agent-ctl
 ln -sfn "$(pwd)/skill" ~/.gemini/config/skills/agent-ctl   # optional: agent skill
 agent-ctl --help
 ```
-Update with `git pull && make install`.
+Update with `git pull` (editable install).
 
 ## Optional: PWA Adapter Proxy (`agy-hub-proxy.service`)
 Once `agy-hub.service` is running, you can optionally add the Python PWA adapter on port `4400` → `127.0.0.1:4401` (for PWA manifest/icons, per-host branding, and automatic `sessionToken` injection behind a reverse proxy):
@@ -81,7 +95,7 @@ systemctl --user status agy-hub-proxy.service
 ## Optional: Remote Access (Cloudflare Tunnel)
 `agy-hub-proxy.py` can optionally run and supervise `cloudflared tunnel run` if `cloudflared` is installed (on `PATH`, at `~/.local/bin/cloudflared`, or via `AGY_CLOUDFLARED_BIN`) and a tunnel token is provided via `AGY_CLOUDFLARED_TOKEN` in `~/.config/agy-hub-pwa/config.env` (`chmod 600`)—or via `systemctl --user import-environment AGY_CLOUDFLARED_TOKEN` before restarting `agy-hub-proxy.service`.
 
-`AGY_CLOUDFLARED_TOKEN` is the only secret env var needed (`agy` stores Google OAuth credentials on disk under `~/.gemini/antigravity/` and `~/.config/antigravity/`). For a separate unit instead of bundling, see `systemd/cloudflared-agy-hub.service.example`.
+`AGY_CLOUDFLARED_TOKEN` is the only secret env var needed (`agy` stores Google OAuth credentials on disk under `~/.gemini/` and `~/.gemini/antigravity/`). For a separate unit instead of bundling, see `systemd/cloudflared-agy-hub.service.example`.
 
 > Note: Keep port `4400` behind WireGuard / Cloudflare Access SSO (e.g., `<your-domain>`); do not expose it directly to WAN.
 
