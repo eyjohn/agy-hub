@@ -887,15 +887,14 @@ self.addEventListener('activate', (event) => {{
 }});
 self.addEventListener('fetch', (event) => {{
   if (event.request.mode !== 'navigate') return;
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.pathname.startsWith('/cdn-cgi/') || reqUrl.searchParams.has('no-sw')) return;
   event.respondWith(
     fetch(event.request).then((res) => {{
-      const isCfAccess = res.redirected && res.url.includes('cloudflareaccess.com');
-      const isDownStatus = res.status === 530 || (res.status >= 502 && res.status <= 504);
-      const isFake200 = res.ok && !isCfAccess && res.type === 'basic' && res.headers.get('X-Agy-Hub-Proxy') !== 'active';
-      if (isDownStatus || isFake200) {{
-        return new Response(OFFLINE_HTML, {{ status: 503, headers: {{ 'Content-Type': 'text/html; charset=utf-8' }} }});
+      if (res.ok && res.headers.get('X-Agy-Hub-Proxy') === 'active') {{
+        return res;
       }}
-      return res;
+      return new Response(OFFLINE_HTML, {{ status: 503, headers: {{ 'Content-Type': 'text/html; charset=utf-8' }} }});
     }}).catch(() => new Response(OFFLINE_HTML, {{ status: 503, headers: {{ 'Content-Type': 'text/html; charset=utf-8' }} }}))
   );
 }});
