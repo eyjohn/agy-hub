@@ -813,13 +813,13 @@ const OFFLINE_HTML = `<!doctype html>
   @media (prefers-color-scheme:light){{:root{{--bg:#fafafa;--card:#ffffff;--border:#e4e4e7;--fg:#09090b;--muted:#71717a;--btn-bg:#09090b;--btn-fg:#fafafa;--sec-bg:#f4f4f5;--sec-fg:#09090b}}}}
   *{{box-sizing:border-box}}
   body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:20px}}
-  .card{{width:100%;max-width:400px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px}}
-  .brand{{display:flex;align-items:center;gap:10px;margin-bottom:16px}}
+  .card{{width:100%;max-width:400px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:28px 24px;text-align:center}}
+  .brand{{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px}}
   .brand img{{width:28px;height:28px;border-radius:6px}}
   .brand span{{font-size:16px;font-weight:600;letter-spacing:-.01em}}
   p{{margin:0 0 12px;color:var(--muted)}}
   .status{{font-size:12px;color:var(--muted);margin-bottom:18px;font-variant-numeric:tabular-nums}}
-  .actions{{display:flex;gap:8px;flex-wrap:wrap}}
+  .actions{{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}}
   a.btn,button{{appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}}
   a.btn{{background:var(--btn-bg);color:var(--btn-fg)}}
   button{{background:var(--sec-bg);color:var(--sec-fg)}}
