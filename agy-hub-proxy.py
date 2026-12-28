@@ -37,11 +37,9 @@ PWA_ICON_COLOR = (
 )
 PWA_FILTER = os.environ.get("AGY_PWA_FILTER", "").strip()
 PWA_LOGO_STYLE = os.environ.get("AGY_PWA_LOGO_STYLE", "flat").strip().lower()
-REMOTE_WAKE_CONVO_ID = os.environ.get("AGY_REMOTE_WAKE_CONVO_ID", "").strip()
+_IS_REMOTE_VM = os.environ.get("USER") == "antigravity" and os.path.isdir("/opt/antigravity")
 REMOTE_WAKE_URL = os.environ.get("AGY_REMOTE_WAKE_URL", "").strip() or (
-    f"https://antigravity.google.com/c/{REMOTE_WAKE_CONVO_ID}"
-    if REMOTE_WAKE_CONVO_ID
-    else "https://antigravity.google.com/"
+    "https://antigravity.google.com/" if _IS_REMOTE_VM else ""
 )
 if PWA_LOGO_STYLE not in ("flat", "gradient"):
     PWA_LOGO_STYLE = "flat"
@@ -804,7 +802,7 @@ const OFFLINE_HTML = `<!doctype html>
     <h1>${{APP_NAME}} is offline</h1>
     <p>The host VM appears asleep or unreachable. Open the remote session, click <b>Terminal</b> (or any action) to boot the VM, then press Back and retry.</p>
     <div class="actions">
-      <a class="btn" href="${{WAKE_URL}}">Wake VM</a>
+      ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">Wake VM</a>` : ''}}
       <button onclick="location.reload()">Retry</button>
     </div>
   </div>
