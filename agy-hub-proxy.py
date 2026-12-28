@@ -11,8 +11,12 @@ import signal
 import struct
 import subprocess
 import threading
+import time
+import urllib.error
+import urllib.request
 import zlib
-from urllib.parse import urlsplit
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
@@ -45,6 +49,19 @@ REMOTE_WAKE_MODE = os.environ.get("AGY_REMOTE_WAKE_MODE", "manual").strip().lowe
 if REMOTE_WAKE_MODE not in ("auto", "manual"):
     REMOTE_WAKE_MODE = "manual"
 REMOTE_WAKE_MESSAGE = os.environ.get("AGY_REMOTE_WAKE_MESSAGE", "").strip()
+KEEPALIVE_IDLE_MIN = max(
+    0.0, float(os.environ.get("AGY_KEEPALIVE_IDLE_MIN", "0") or "0")
+)
+KEEPALIVE_INTERVAL_SEC = max(
+    30.0, float(os.environ.get("AGY_KEEPALIVE_INTERVAL_SEC", "240") or "240")
+)
+_raw_keepalive_id = os.environ.get("AGY_KEEPALIVE_CASCADE_ID", "").strip()
+if not _raw_keepalive_id and REMOTE_WAKE_URL:
+    _wake_qs = parse_qs(urlsplit(REMOTE_WAKE_URL).query)
+    _raw_keepalive_id = (
+        (_wake_qs.get("cascadeId") or _wake_qs.get("conversationId") or [""])[0]
+    ).strip()
+KEEPALIVE_CASCADE_ID = _raw_keepalive_id
 if PWA_LOGO_STYLE not in ("flat", "gradient"):
     PWA_LOGO_STYLE = "flat"
 APP_NAME = PWA_LABEL or "Antigravity"
@@ -1507,6 +1524,183 @@ async def supervise_cloudflared():
         await asyncio.sleep(5)
 
 
+def _parse_rfc3339(value: object) -> float | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    s = value.strip()
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    m = re.match(r"^(.+\.\d{6})\d+([+-]\d\d:\d\d)$", s)
+    if m:
+        s = m.group(1) + m.group(2)
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _check_ls_activity(idle_sec: float) -> tuple[bool, str]:
+    csrf_token = _read_daemon_hub_token()
+    if not csrf_token:
+        return False, "no-csrf"
+    req = urllib.request.Request(
+        f"http://{TARGET_HOST}:{TARGET_PORT}/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories",
+        data=b"{}",
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "x-codeium-csrf-token": csrf_token,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Keep-alive LS check failed: %s", exc)
+        return False, "ls-error"
+
+    summaries = data.get("trajectorySummaries")
+    if not isinstance(summaries, dict) or not summaries:
+        return False, "no-trajectories"
+
+    now = time.time()
+    latest_ts: float | None = None
+    for summary in summaries.values():
+        if not isinstance(summary, dict):
+            continue
+        if summary.get("status") == "CASCADE_RUN_STATUS_RUNNING":
+            return True, "running"
+        for field in ("lastModifiedTime", "lastUserInputTime"):
+            ts = _parse_rfc3339(summary.get(field))
+            if ts is not None and (latest_ts is None or ts > latest_ts):
+                latest_ts = ts
+
+    if latest_ts is not None and (now - latest_ts) < idle_sec:
+        return True, f"updated {int(max(0.0, now - latest_ts))}s ago"
+    return False, "idle"
+
+
+def _resolve_agy_bin() -> str:
+    found = shutil.which("agy")
+    if found:
+        return found
+    local_bin = os.path.expanduser("~/.local/bin/agy")
+    return local_bin if os.path.isfile(local_bin) else "agy"
+
+
+def _refresh_oauth_token(token_path: str) -> str | None:
+    env = os.environ.copy()
+    env["SSH_TTY"] = "1"
+    env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "true"
+    try:
+        subprocess.run(
+            [_resolve_agy_bin(), f"--app_data_dir={AGY_APP_DATA_DIR}", "models"],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=25,
+            check=False,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Keep-alive token refresh failed: %s", exc)
+        return None
+    return _read_oauth_access_token(token_path, refresh_if_needed=False)
+
+
+def _read_oauth_access_token(token_path: str, refresh_if_needed: bool = True) -> str | None:
+    try:
+        with open(token_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError:
+        return _refresh_oauth_token(token_path) if refresh_if_needed else None
+    except ValueError:
+        return _refresh_oauth_token(token_path) if refresh_if_needed else None
+
+    tok = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(tok, dict):
+        return _refresh_oauth_token(token_path) if refresh_if_needed else None
+
+    access_token = tok.get("access_token")
+    expiry_ts = _parse_rfc3339(tok.get("expiry"))
+    if (
+        refresh_if_needed
+        and (
+            not isinstance(access_token, str)
+            or not access_token
+            or expiry_ts is None
+            or expiry_ts < time.time() + 300
+        )
+    ):
+        return _refresh_oauth_token(token_path)
+    return access_token if isinstance(access_token, str) and access_token else None
+
+
+def _send_keepalive_ping(cascade_id: str) -> None:
+    token_path = os.path.expanduser(
+        f"~/.gemini/{AGY_APP_DATA_DIR}/antigravity-oauth-token-unified"
+    )
+    access_token = _read_oauth_access_token(token_path, refresh_if_needed=True)
+    if not access_token:
+        logger.warning("Keep-alive skipped: no valid OAuth access token at %s", token_path)
+        return
+
+    body = json.dumps({"ace": {"cascadeId": cascade_id}}).encode("utf-8")
+    for attempt in range(2):
+        req = urllib.request.Request(
+            "https://aicode.googleapis.com/v1alpha/remote:ensureEnvironment",
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+                "User-Agent": "antigravity/1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                logger.info("Keep-alive ensureEnvironment ok (status=%d)", resp.status)
+                return
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401 and attempt == 0:
+                access_token = _refresh_oauth_token(token_path)
+                if access_token:
+                    continue
+            logger.warning("Keep-alive ensureEnvironment failed (status=%d)", exc.code)
+            return
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Keep-alive ensureEnvironment error: %s", exc)
+            return
+
+
+async def supervise_keepalive():
+    idle_sec = KEEPALIVE_IDLE_MIN * 60.0
+    poll_sec = min(30.0, KEEPALIVE_INTERVAL_SEC)
+    last_ping = 0.0
+    logger.info(
+        "Keep-alive enabled (cascade_id=%s, idle_min=%.1f, interval_sec=%.0f)",
+        KEEPALIVE_CASCADE_ID,
+        KEEPALIVE_IDLE_MIN,
+        KEEPALIVE_INTERVAL_SEC,
+    )
+    while True:
+        try:
+            active, reason = await asyncio.to_thread(_check_ls_activity, idle_sec)
+            now_mono = time.monotonic()
+            if active and (last_ping == 0.0 or (now_mono - last_ping) >= KEEPALIVE_INTERVAL_SEC):
+                logger.info("Keep-alive active (%s); pinging ensureEnvironment", reason)
+                await asyncio.to_thread(_send_keepalive_ping, KEEPALIVE_CASCADE_ID)
+                last_ping = time.monotonic()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Keep-alive loop error: %s", exc)
+        await asyncio.sleep(poll_sec)
+
+
 async def main():
     server = await asyncio.start_server(handle_client, BIND_HOST, LISTEN_PORT)
     logger.info(
@@ -1518,6 +1712,11 @@ async def main():
         bool(CLOUDFLARED_TOKEN),
     )
     cf_task = asyncio.create_task(supervise_cloudflared()) if CLOUDFLARED_TOKEN else None
+    keepalive_task = (
+        asyncio.create_task(supervise_keepalive())
+        if KEEPALIVE_IDLE_MIN > 0 and KEEPALIVE_CASCADE_ID
+        else None
+    )
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
 
@@ -1552,6 +1751,9 @@ async def main():
         if cf_task:
             cf_task.cancel()
             await asyncio.gather(cf_task, return_exceptions=True)
+        if keepalive_task:
+            keepalive_task.cancel()
+            await asyncio.gather(keepalive_task, return_exceptions=True)
 
 
 if __name__ == "__main__":

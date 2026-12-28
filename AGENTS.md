@@ -52,17 +52,6 @@ Ask the user if they want to expose `agy-hub-proxy` remotely via Cloudflare Tunn
 ## 4. Recommended: Install `agent-ctl`
 Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `make install` (needs Go; installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
 
-## 5. Antigravity Remote VM Check & Optional Keep-Alive Follow-Up
-Check whether this host is running inside an Antigravity Remote VM:
-```bash
-[ "$(whoami)" = "antigravity" ] && [ -d /opt/antigravity ]
-```
-If detected, mention the optional **VM keep-alive** pattern from `README.md`:
-- Remote conversations each run in their own isolated VM, suspend after ~25 minutes of inactivity, and do not expose the built-in `/schedule` tool. Cloud Automations always start a **fresh, stateless conversation in its own isolated VM** and cannot resume or wake an existing conversation's VM—once a keep-alive stops, this VM suspends after ~25 minutes and stays offline until the user sends a message in **this same conversation**.
-- Offer the **2-tier `flash_lite` Supervisor → 90-tick (~6-hour) Worker** pattern in `README.md`: the main chat spawns one `Keep-Alive Supervisor`, which rotates fresh `Keep-Alive Worker (4m)` subagents every 90 `sleep 240` ticks so context stays under ~90k tokens (avoiding quadratic token growth and Day-4 1M-token context exhaustion) without ever waking the main chat.
-- Tell the user they can choose either **24/7 continuous keep-alive** (with 6-hour worker recycling) or **run until a stop time** (e.g. `23:00 Europe/London` for the rest of the current session/day, waking this conversation manually next time they need it).
-- Do **not** start a keep-alive loop automatically unless the user asks.
-
-## 6. Repo Hygiene
+## 5. Repo Hygiene
 - Keep `systemd/*.service` templates host-agnostic.
 - Never commit `AGY_CLOUDFLARED_TOKEN` or OAuth token files.
