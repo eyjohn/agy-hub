@@ -10,4 +10,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY main.py .
 
 ENV PORT=8080
-CMD exec gunicorn --bind :$PORT --workers 1 --threads 4 --timeout 60 main:app
+CMD exec gunicorn --bind :$PORT --workers 1 --threads 4 --timeout 120 main:app
