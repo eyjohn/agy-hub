@@ -1039,12 +1039,22 @@ HEAD_INJECTION = f"""<meta name="pwa-adapter" content="agy-hub-proxy" />
 {_HUE_STYLE}</style>
 """
 
-BODY_INJECTION = """<script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(err => console.error('SW registration failed:', err));
-    });
-  }
+_TOKEN_SEED_JS = (
+    """
+      fetch('/_proxy/token', { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (d && d.token) try { localStorage.setItem('agy_wake_token', d.token); } catch (_) {} })
+        .catch(() => {});"""
+    if ".run.app" in REMOTE_WAKE_URL
+    else ""
+)
+
+BODY_INJECTION = f"""<script>
+  if ('serviceWorker' in navigator) {{
+    window.addEventListener('load', () => {{
+      navigator.serviceWorker.register('/sw.js').catch(err => console.error('SW registration failed:', err));{_TOKEN_SEED_JS}
+    }});
+  }}
 </script>
 """
 
