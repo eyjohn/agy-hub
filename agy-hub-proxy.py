@@ -1239,9 +1239,14 @@ async def handle_client(client_reader, client_writer):
             and method in ("GET", "HEAD")
             and (
                 clean_path in ("/", "/index.html")
+                or clean_path.startswith(("/c/", "/remote/"))
                 or (
                     "." not in os.path.basename(clean_path.rstrip("/"))
-                    and ("text/html" in accept_val or sec_fetch_dest == "document")
+                    and (
+                        "text/html" in accept_val
+                        or sec_fetch_dest == "document"
+                        or sec_fetch_mode == "navigate"
+                    )
                 )
             )
         )
