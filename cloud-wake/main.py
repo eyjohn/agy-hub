@@ -308,7 +308,6 @@ def _dispatch_remote_message(
 
 
 @app.route("/send", methods=["POST", "OPTIONS"])
-@app.route("/forward", methods=["POST", "OPTIONS"])
 def send():
     if request.method == "OPTIONS":
         return ("", 204)
