@@ -34,9 +34,10 @@ Ask the user if they want the optional Python PWA adapter (`127.0.0.1:4400` when
    - **Logo style** (`AGY_PWA_LOGO_STYLE`) — `flat` (default) or `gradient`
    - **Gradient filter** (`AGY_PWA_FILTER`) — CSS filter for the in-app gradient logo (e.g. `grayscale(1) brightness(1.25) contrast(1.1)`)
    - **Wake URL & Mode** (`AGY_REMOTE_WAKE_URL`, `AGY_REMOTE_WAKE_MODE`, `AGY_REMOTE_WAKE_MESSAGE`) — prompt the user for offline auto-wake or infer from context:
-     - `AGY_REMOTE_WAKE_URL`: wake endpoint/URL (auto-defaults to `https://antigravity.google.com/` on Antigravity Remote VMs; `""` elsewhere)
+     - `AGY_REMOTE_WAKE_URL`: wake endpoint/URL (auto-defaults to `https://antigravity.google.com/` on Antigravity Remote VMs; `""` elsewhere). For Cloud Run `remote-agy-wake`, set `?cascadeId=<UUID>` using the **backend** UUID from the Remote VM's `Conversation ID` (`v1/default/jetski_remote_agents_3p_devbox/<UUID>`) or the browser `/remote/<UUID>` URL — **not** the web UI's copied conversation ID (which returns `404 NOT_FOUND` on `remote:ensureEnvironment`).
      - `AGY_REMOTE_WAKE_MODE`: `manual` (default; shows **Wake VM** link + **Retry**) or `auto` (SW fires `fetch(WAKE_URL, {mode:'no-cors'})` and polls `/` every 2.5s to reload; use `auto` when a non-interactive wake endpoint like `agent-wake` or Cloud Run `remote-agy-wake` is configured)
      - `AGY_REMOTE_WAKE_MESSAGE`: optional offline card text override
+   - **Keep-alive (optional, Remote VMs)** (`AGY_KEEPALIVE_IDLE_MIN`, `AGY_KEEPALIVE_INTERVAL_SEC`, `AGY_KEEPALIVE_CASCADE_ID`): set `AGY_KEEPALIVE_IDLE_MIN=30` (default `0` = disabled) and `AGY_KEEPALIVE_INTERVAL_SEC=240` to ping `remote:ensureEnvironment` while local LS reports active/recent trajectories. `AGY_KEEPALIVE_CASCADE_ID` defaults to `?cascadeId=` parsed from `AGY_REMOTE_WAKE_URL`.
 3. Enable and start `agy-hub-proxy.service` via `systemctl --user daemon-reload && systemctl --user enable --now agy-hub-proxy.service`.
 
 ## 3. Optional: Remote Exposure via Cloudflare Tunnel (`cloudflared`)
