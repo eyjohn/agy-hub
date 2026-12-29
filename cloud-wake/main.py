@@ -88,15 +88,10 @@ def _decode_token_b64(raw: object) -> str | None:
     return json.dumps(data, separators=(",", ":"))
 
 
-def _extract_inline_token(body: dict) -> str | None:
-    for candidate in (
-        request.headers.get("X-Agy-Token"),
-        body.get("token"),
-        request.args.get("token"),
-    ):
-        decoded = _decode_token_b64(candidate)
-        if decoded:
-            return decoded
+def _extract_inline_token() -> str | None:
+    auth = request.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        return _decode_token_b64(auth[7:].strip())
     return None
 
 
@@ -183,9 +178,7 @@ def _prepare_token(
 def _cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = (
-        "Content-Type, Authorization, X-Agy-Token"
-    )
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
     return resp
 
 
@@ -312,7 +305,7 @@ def send():
     if request.method == "OPTIONS":
         return ("", 204)
     body = request.get_json(silent=True) or {}
-    inline_raw = _extract_inline_token(body)
+    inline_raw = _extract_inline_token()
     if not _authorized_send(inline_raw):
         return jsonify({"error": "unauthorized"}), 401
     convo_id = (
@@ -346,7 +339,7 @@ def wake():
     if request.method == "OPTIONS":
         return ("", 204)
     body = request.get_json(silent=True) or {}
-    inline_raw = _extract_inline_token(body)
+    inline_raw = _extract_inline_token()
     convo_id = (
         body.get("cascadeId")
         or body.get("conversationId")
