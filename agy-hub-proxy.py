@@ -1011,6 +1011,14 @@ if PWA_ICON_COLOR or PWA_HUE_SHIFT != 0:
   }}
 """
 
+_APPLE_ICON_PATH = find_icon_file("apple-touch-icon.png")
+if _APPLE_ICON_PATH:
+    _APPLE_ICON_HREF = "data:image/png;base64," + base64.b64encode(
+        load_icon_bytes(_APPLE_ICON_PATH, ".png")
+    ).decode("ascii")
+else:
+    _APPLE_ICON_HREF = f"/apple-touch-icon.png?v={_ICON_VERSION}"
+
 HEAD_INJECTION = f"""<meta name="pwa-adapter" content="agy-hub-proxy" />
 <meta name="application-name" content="{_ESCAPED_APP_NAME}" />
 <meta name="apple-mobile-web-app-title" content="{_ESCAPED_APP_NAME}" />
@@ -1019,7 +1027,7 @@ HEAD_INJECTION = f"""<meta name="pwa-adapter" content="agy-hub-proxy" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v={_ICON_VERSION}" />
+<link rel="apple-touch-icon" href="{_APPLE_ICON_HREF}" />
 <link rel="icon" type="image/svg+xml" href="{SVG_DATA_URI}" />
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192x192.png?v={_ICON_VERSION}" />
 <link rel="icon" type="image/png" sizes="512x512" href="/icon-512x512.png?v={_ICON_VERSION}" />
