@@ -50,8 +50,14 @@ Ask the user if they want to expose `agy-hub-proxy` remotely via Cloudflare Tunn
   - Never commit tokens or real `.env` files to git.
   - Keep port `4400` behind WireGuard / Cloudflare Access SSO; do not expose it directly to WAN.
 
-## 4. Recommended: Install `agent-ctl`
-Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `make install` (needs Go; installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
+## 4. Install `agy-hub` Skill & Optional `agent-ctl`
+1. Install the bundled `agy-hub` skill (for Remote VM env awareness + `agy-remote-call.py` helper):
+   ```bash
+   mkdir -p ~/.gemini/config/skills
+   ln -sfn "$(pwd)/skill/agy-hub" ~/.gemini/config/skills/agy-hub
+   chmod +x "$(pwd)/skill/agy-hub/scripts/agy-remote-call.py"
+   ```
+2. Offer to install `agent-ctl` (https://github.com/eyjohn/agent-ctl) if `command -v agent-ctl` fails: clone to `~/git/agent-ctl`, run `make install` (needs Go; installs to `~/.local/bin`), and optionally `ln -sfn ~/git/agent-ctl/skill ~/.gemini/config/skills/agent-ctl`. See `README.md`.
 
 ## 5. Repo Hygiene
 - Keep `systemd/*.service` templates host-agnostic.
