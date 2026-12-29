@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import html
 import http.client
 import json
@@ -812,10 +813,61 @@ _LOGO_URI_JS = json.dumps(
     + "' d='M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z'/%3E%3C/svg%3E"
 )
 
-SW_SCRIPT = f"""
+_token_b64_lock = threading.Lock()
+_token_b64_cache: dict[str, object] = {"sig": None, "b64": ""}
+
+
+def _get_token_b64() -> str:
+    candidates = [
+        os.path.expanduser(
+            f"~/.gemini/{AGY_APP_DATA_DIR}/antigravity-oauth-token-unified"
+        ),
+        os.path.expanduser("~/.gemini/jetski-standalone-oauth-token-unified"),
+    ]
+    best_path = ""
+    best_mtime = -1
+    best_size = -1
+    for p in candidates:
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if st.st_size > 0 and st.st_mtime_ns > best_mtime:
+            best_path = p
+            best_mtime = st.st_mtime_ns
+            best_size = st.st_size
+    if not best_path:
+        return ""
+    sig = (best_path, best_mtime, best_size)
+    with _token_b64_lock:
+        if _token_b64_cache["sig"] == sig:
+            return str(_token_b64_cache["b64"])
+    try:
+        with open(best_path, "rb") as f:
+            raw = f.read()
+        data = json.loads(raw.decode("utf-8"))
+        compact = json.dumps(data, separators=(",", ":")).encode("utf-8")
+        b64 = base64.urlsafe_b64encode(compact).decode("ascii").rstrip("=")
+    except Exception:  # noqa: BLE001
+        return ""
+    with _token_b64_lock:
+        _token_b64_cache["sig"] = sig
+        _token_b64_cache["b64"] = b64
+    return b64
+
+
+def _render_sw_script() -> str:
+    wake_token_js = json.dumps(
+        _get_token_b64() if ".run.app" in REMOTE_WAKE_URL else ""
+    )
+    return SW_SCRIPT_TEMPLATE.replace("__WAKE_TOKEN_JS__", wake_token_js)
+
+
+SW_SCRIPT_TEMPLATE = f"""
 const WAKE_URL = {_WAKE_URL_JS};
 const WAKE_MODE = {_WAKE_MODE_JS};
 const WAKE_MSG = {_WAKE_MSG_JS};
+const WAKE_TOKEN = __WAKE_TOKEN_JS__;
 const APP_NAME = {_APP_NAME_JS};
 const LOGO_URI = {_LOGO_URI_JS};
 
@@ -857,10 +909,28 @@ const OFFLINE_HTML = `<!doctype html>
   <script>
     const wakeUrl = ${{JSON.stringify(WAKE_URL)}};
     const wakeMode = ${{JSON.stringify(WAKE_MODE)}};
+    const wakeToken = ${{JSON.stringify(WAKE_TOKEN)}};
     const msgEl = document.getElementById('msg');
     if (wakeUrl && wakeMode === 'auto') {{
       msgEl.textContent = 'Waking VM…';
-      fetch(wakeUrl, {{ mode: 'no-cors', cache: 'no-store' }})
+      let cachedTok = wakeToken;
+      try {{
+        cachedTok = localStorage.getItem('agy_wake_token') || wakeToken;
+      }} catch (_) {{}}
+      const wakePromise = cachedTok
+        ? fetch(wakeUrl, {{
+            method: 'POST',
+            cache: 'no-store',
+            headers: {{ 'Authorization': `Bearer ${{cachedTok}}` }},
+          }})
+            .then((r) => r.json().catch(() => null))
+            .then((d) => {{
+              if (d && d.token) {{
+                try {{ localStorage.setItem('agy_wake_token', d.token); }} catch (_) {{}}
+              }}
+            }})
+        : fetch(wakeUrl, {{ mode: 'no-cors', cache: 'no-store' }});
+      wakePromise
         .catch(() => {{}})
         .finally(() => {{ msgEl.textContent = 'Waiting for host…'; }});
       let checking = false;
@@ -1182,9 +1252,25 @@ async def handle_client(client_reader, client_writer):
             await close_writer(client_writer)
             return
 
-        # 2. Service Worker
+        # 2. Service Worker & Cached Wake Token
+        if clean_path == "/_proxy/token":
+            body = json.dumps({"token": _get_token_b64()}).encode("utf-8")
+            head = (
+                b"HTTP/1.1 200 OK\r\n"
+                b"X-Agy-Hub-Proxy: active\r\n"
+                b"Content-Type: application/json\r\n"
+                + cors_headers
+                + b"Cache-Control: no-store\r\n"
+                b"Content-Length: " + str(len(body)).encode("ascii") + b"\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+            client_writer.write(head if method == "HEAD" else head + body)
+            await client_writer.drain()
+            await close_writer(client_writer)
+            return
+
         if clean_path == "/sw.js":
-            body = SW_SCRIPT.strip().encode("utf-8")
+            body = _render_sw_script().strip().encode("utf-8")
             head = (
                 b"HTTP/1.1 200 OK\r\n"
                 b"X-Agy-Hub-Proxy: active\r\n"
@@ -1648,6 +1734,26 @@ def _read_oauth_access_token(token_path: str, refresh_if_needed: bool = True) ->
 
 
 def _send_keepalive_ping(cascade_id: str) -> None:
+    if REMOTE_WAKE_URL and ".run.app" in REMOTE_WAKE_URL:
+        tok_b64 = _get_token_b64()
+        headers = {"Content-Type": "application/json"}
+        if tok_b64:
+            headers["Authorization"] = f"Bearer {tok_b64}"
+        req = urllib.request.Request(
+            REMOTE_WAKE_URL,
+            data=json.dumps({"cascadeId": cascade_id}).encode("utf-8"),
+            method="POST",
+            headers=headers,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                logger.info("Keep-alive cloud-wake ok (status=%d)", resp.status)
+        except urllib.error.HTTPError as exc:
+            logger.warning("Keep-alive cloud-wake failed (status=%d)", exc.code)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Keep-alive cloud-wake error: %s", exc)
+        return
+
     token_path = os.path.expanduser(
         f"~/.gemini/{AGY_APP_DATA_DIR}/antigravity-oauth-token-unified"
     )
