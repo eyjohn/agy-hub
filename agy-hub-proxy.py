@@ -851,6 +851,7 @@ const OFFLINE_HTML = `<!doctype html>
     <div class="actions">
       ${{WAKE_URL ? `<a class="btn" href="${{WAKE_URL}}">Wake VM</a>` : ''}}
       <button id="retry" onclick="location.reload()">Retry</button>
+      <button id="bypass" onclick="const u=new URL(location.href);u.searchParams.set('no-sw','1');location.href=u.toString()">Open anyway</button>
     </div>
   </div>
   <script>
@@ -868,7 +869,7 @@ const OFFLINE_HTML = `<!doctype html>
         if (checking) return;
         checking = true;
         polls += 1;
-        if (msgEl.textContent.startsWith('Waiting')) msgEl.textContent = `Waiting for host… (${{polls}})`;
+        if (msgEl.textContent.startsWith('Waiting')) msgEl.textContent = 'Waiting for host… (' + polls + ')';
         fetch('/', {{ cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }}).then((r) => {{
           if (r.type === 'opaqueredirect' || (r.ok && r.headers.get('X-Agy-Hub-Proxy') === 'active')) location.reload();
           else checking = false;
