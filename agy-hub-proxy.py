@@ -1052,7 +1052,7 @@ _TOKEN_SEED_JS = (
 BODY_INJECTION = f"""<script>
   if ('serviceWorker' in navigator) {{
     window.addEventListener('load', () => {{
-      navigator.serviceWorker.register('/sw.js').catch(err => console.error('SW registration failed:', err));{_TOKEN_SEED_JS}
+      navigator.serviceWorker.register('/sw.js', {{ updateViaCache: 'none' }}).catch(err => console.error('SW registration failed:', err));{_TOKEN_SEED_JS}
     }});
   }}
 </script>
