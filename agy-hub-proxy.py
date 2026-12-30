@@ -921,7 +921,7 @@ const OFFLINE_HTML = `<!doctype html>
         ? fetch(wakeUrl, {{
             method: 'POST',
             cache: 'no-store',
-            headers: {{ 'Authorization': `Bearer ${{cachedTok}}` }},
+            headers: {{ 'Authorization': 'Bearer ' + cachedTok }},
           }})
             .then((r) => r.json().catch(() => null))
             .then((d) => {{
