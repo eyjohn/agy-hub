@@ -35,8 +35,7 @@ const OFFLINE_HTML = `<!doctype html>
     </div>
     <p id="msg">${WAKE_MSG}</p>
     <div class="actions">
-      ${WAKE_URL ? `<a class="btn" href="${WAKE_URL}">Wake VM</a>` : ''}
-      <button id="retry" onclick="location.reload()">Retry</button>
+      ${WAKE_URL && WAKE_MODE !== 'auto' ? `<a class="btn" href="${WAKE_URL}">Wake VM</a>` : ''}
       <button id="bypass" onclick="const u=new URL(location.href);u.searchParams.set('no-sw','1');location.href=u.toString()">Open anyway</button>
     </div>
   </div>
