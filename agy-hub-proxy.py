@@ -1026,7 +1026,7 @@ HEAD_INJECTION = f"""<meta name="pwa-adapter" content="agy-hub-proxy" />
 <meta name="theme-color" content="#09090b" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
 <link rel="apple-touch-icon" href="{_APPLE_ICON_HREF}" />
 <link rel="icon" type="image/svg+xml" href="{SVG_DATA_URI}" />
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192x192.png?v={_ICON_VERSION}" />
@@ -1414,6 +1414,16 @@ async def handle_client(client_reader, client_writer):
                                 1,
                             )
                             has_csrf = True
+
+                    # Ensure viewport-fit=cover for iOS standalone PWA safe-area sizing
+                    if "viewport-fit=cover" not in body_text:
+                        body_text = re.sub(
+                            r'(<meta\s+name="viewport"\s+content="[^"]*)"',
+                            r'\1, viewport-fit=cover"',
+                            body_text,
+                            count=1,
+                            flags=re.IGNORECASE,
+                        )
 
                     # Remove upstream placeholder gift box emoji favicon
                     body_text = re.sub(
