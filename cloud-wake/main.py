@@ -109,10 +109,18 @@ def _load_secret() -> str:
 def _save_secret(data: str) -> None:
     if not (_sm and SECRET_NAME):
         return
-    _sm.add_secret_version(
+    new_ver = _sm.add_secret_version(
         parent=SECRET_NAME,
         payload={"data": data.encode("utf-8")},
     )
+    try:
+        for ver in _sm.list_secret_versions(
+            request={"parent": SECRET_NAME, "filter": "state:ENABLED"}
+        ):
+            if ver.name != new_ver.name:
+                _sm.destroy_secret_version(name=ver.name)
+    except Exception:
+        pass
 
 
 def _prepare_token(
@@ -355,9 +363,15 @@ def wake():
     with tempfile.TemporaryDirectory(prefix="agy-wake-") as home_dir:
         for attempt in range(2):
             try:
-                access_token, refreshed_b64, _ = _prepare_token(
-                    inline_raw, home_dir, force_refresh=(attempt == 1)
-                )
+                if inline_raw is None:
+                    with _token_lock:
+                        access_token, refreshed_b64, _ = _prepare_token(
+                            inline_raw, home_dir, force_refresh=(attempt == 1)
+                        )
+                else:
+                    access_token, refreshed_b64, _ = _prepare_token(
+                        inline_raw, home_dir, force_refresh=(attempt == 1)
+                    )
                 if refreshed_b64:
                     updated_b64 = refreshed_b64
             except Exception as e:
@@ -378,7 +392,8 @@ def wake():
                     resp = {"status": r.status, "ok": True}
                     if updated_b64:
                         resp["refreshed"] = True
-                        resp["token"] = updated_b64
+                        if inline_raw is not None:
+                            resp["token"] = updated_b64
                     return jsonify(resp), r.status
             except urllib.error.HTTPError as e:
                 if e.code == 401 and attempt == 0:
@@ -391,5 +406,6 @@ def wake():
                 resp = {"status": e.code, "ok": False, "detail": err}
                 if updated_b64:
                     resp["refreshed"] = True
-                    resp["token"] = updated_b64
+                    if inline_raw is not None:
+                        resp["token"] = updated_b64
                 return jsonify(resp), e.code
