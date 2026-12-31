@@ -1726,7 +1726,9 @@ def _send_keepalive_ping(cascade_id: str) -> None:
 async def supervise_keepalive():
     idle_sec = KEEPALIVE_IDLE_MIN * 60.0
     poll_sec = min(30.0, KEEPALIVE_INTERVAL_SEC)
-    boot_ts = time.monotonic()
+    resume_jump_sec = max(poll_sec * 3.0, 90.0)
+    prev_wall = time.time()
+    grace_until = prev_wall + idle_sec
     last_ping = 0.0
     logger.info(
         "Keep-alive enabled (cascade_id=%s, idle_min=%.1f, interval_sec=%.0f)",
@@ -1736,15 +1738,27 @@ async def supervise_keepalive():
     )
     while True:
         try:
+            now_wall = time.time()
+            if now_wall - prev_wall > resume_jump_sec:
+                logger.info(
+                    "Keep-alive detected VM resume (wall jump %.0fs); resetting grace window (%.1fm)",
+                    now_wall - prev_wall,
+                    KEEPALIVE_IDLE_MIN,
+                )
+                grace_until = now_wall + idle_sec
+                last_ping = 0.0
+            elif now_wall < last_ping:
+                last_ping = 0.0
+            prev_wall = now_wall
+
             active, reason = await asyncio.to_thread(_check_ls_activity, idle_sec)
-            now_mono = time.monotonic()
-            if not active and (now_mono - boot_ts) < idle_sec:
+            if not active and now_wall < grace_until:
                 active = True
-                reason = f"boot-grace {int(idle_sec - (now_mono - boot_ts))}s left"
-            if active and (last_ping == 0.0 or (now_mono - last_ping) >= KEEPALIVE_INTERVAL_SEC):
+                reason = f"boot/resume-grace {int(grace_until - now_wall)}s left"
+            if active and (last_ping == 0.0 or (now_wall - last_ping) >= KEEPALIVE_INTERVAL_SEC):
                 logger.info("Keep-alive active (%s); pinging ensureEnvironment", reason)
                 await asyncio.to_thread(_send_keepalive_ping, KEEPALIVE_CASCADE_ID)
-                last_ping = time.monotonic()
+                last_ping = time.time()
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
