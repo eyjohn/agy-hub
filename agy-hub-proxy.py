@@ -1726,6 +1726,7 @@ def _send_keepalive_ping(cascade_id: str) -> None:
 async def supervise_keepalive():
     idle_sec = KEEPALIVE_IDLE_MIN * 60.0
     poll_sec = min(30.0, KEEPALIVE_INTERVAL_SEC)
+    boot_ts = time.monotonic()
     last_ping = 0.0
     logger.info(
         "Keep-alive enabled (cascade_id=%s, idle_min=%.1f, interval_sec=%.0f)",
@@ -1737,6 +1738,9 @@ async def supervise_keepalive():
         try:
             active, reason = await asyncio.to_thread(_check_ls_activity, idle_sec)
             now_mono = time.monotonic()
+            if not active and (now_mono - boot_ts) < idle_sec:
+                active = True
+                reason = f"boot-grace {int(idle_sec - (now_mono - boot_ts))}s left"
             if active and (last_ping == 0.0 or (now_mono - last_ping) >= KEEPALIVE_INTERVAL_SEC):
                 logger.info("Keep-alive active (%s); pinging ensureEnvironment", reason)
                 await asyncio.to_thread(_send_keepalive_ping, KEEPALIVE_CASCADE_ID)
