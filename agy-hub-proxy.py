@@ -961,6 +961,7 @@ _RESUME_WAKE_JS = (
   const WAKE_URL = {_WAKE_URL_JS};
   const APP_NAME = {_APP_NAME_JS};
   const LOGO_URI = {_LOGO_URI_JS};
+  const MAX_POLLS = 36;
   let probing = false;
   let waking = false;
   let pollTimer = null;
@@ -988,11 +989,19 @@ _RESUME_WAKE_JS = (
     const ov = document.createElement('div');
     ov.id = 'agy-resume-overlay';
     ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#0a0a0a;color:#fafafa;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:20px;text-align:center';
-    ov.innerHTML = `<div style="max-width:400px;width:100%;padding:24px;text-align:center;box-sizing:border-box"><div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin-bottom:14px"><img src="${{LOGO_URI}}" alt="" style="display:block;width:56px;height:56px;margin:0 auto" /><span style="font-size:16px;font-weight:600;letter-spacing:-.01em">${{APP_NAME}}</span></div><p id="agy-resume-msg" style="margin:0 0 18px;color:#a1a1aa">Waking VM…</p><button id="agy-resume-bypass" style="appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;background:#262626;color:#fafafa">Open anyway</button></div>`;
+    ov.innerHTML = `<div style="max-width:400px;width:100%;padding:24px;text-align:center;box-sizing:border-box"><div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin-bottom:14px"><img src="${{LOGO_URI}}" alt="" style="display:block;width:56px;height:56px;margin:0 auto" /><span style="font-size:16px;font-weight:600;letter-spacing:-.01em">${{APP_NAME}}</span></div><p id="agy-resume-msg" style="margin:0 0 18px;color:#a1a1aa">Waking VM…</p><div id="agy-resume-actions" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button id="agy-resume-retry" style="display:none;appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;background:#fafafa;color:#0a0a0a">Retry</button><button id="agy-resume-bypass" style="appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;background:#262626;color:#fafafa">Open anyway</button></div></div>`;
     document.body.appendChild(ov);
+    const retryBtn = document.getElementById('agy-resume-retry');
+    retryBtn.addEventListener('click', () => {{
+      retryBtn.style.display = 'none';
+      const msgEl = document.getElementById('agy-resume-msg');
+      if (msgEl) msgEl.textContent = 'Waking VM…';
+      startWake();
+    }});
     const btn = document.getElementById('agy-resume-bypass');
     btn.addEventListener('click', () => {{
-      if (pollTimer) clearInterval(pollTimer);
+      if (pollTimer) {{ clearInterval(pollTimer); pollTimer = null; }}
+      waking = false;
       btn.disabled = true;
       btn.textContent = 'Opening…';
       const u = new URL(location.href);
@@ -1004,9 +1013,12 @@ _RESUME_WAKE_JS = (
   }}
 
   function startWake() {{
-    if (waking) return;
+    if (waking || document.visibilityState !== 'visible') return;
     waking = true;
     const msgEl = showWakeOverlay();
+    const retryBtn = document.getElementById('agy-resume-retry');
+    if (retryBtn) retryBtn.style.display = 'none';
+    if (msgEl) msgEl.textContent = 'Waking VM…';
     let tok = '';
     try {{ tok = localStorage.getItem('agy_wake_token') || ''; }} catch (_) {{}}
     const wakeReq = tok
@@ -1014,11 +1026,19 @@ _RESUME_WAKE_JS = (
           .then(r => r.json().catch(() => null))
           .then(d => {{ if (d && d.token) try {{ localStorage.setItem('agy_wake_token', d.token); }} catch (_) {{}} }})
       : fetch(WAKE_URL, {{ mode: 'no-cors', cache: 'no-store' }});
-    wakeReq.catch(() => {{}}).finally(() => {{ if (msgEl) msgEl.textContent = 'Waiting for host…'; }});
+    wakeReq.catch(() => {{}}).finally(() => {{ if (msgEl && waking) msgEl.textContent = 'Waiting for host…'; }});
     let checking = false;
     let polls = 0;
     pollTimer = setInterval(() => {{
-      if (checking) return;
+      if (document.visibilityState !== 'visible' || checking) return;
+      if (polls >= MAX_POLLS) {{
+        clearInterval(pollTimer);
+        pollTimer = null;
+        waking = false;
+        if (msgEl) msgEl.textContent = 'Host did not respond.';
+        if (retryBtn) retryBtn.style.display = 'inline-flex';
+        return;
+      }}
       checking = true;
       polls += 1;
       if (msgEl && msgEl.textContent.startsWith('Waiting')) msgEl.textContent = 'Waiting for host… (' + polls + ')';
@@ -1030,7 +1050,7 @@ _RESUME_WAKE_JS = (
   }}
 
   function checkNow() {{
-    if (probing || waking) return;
+    if (document.visibilityState !== 'visible' || probing || waking) return;
     probing = true;
     probe().then(r => {{
       if (isAuthRedirect(r)) location.reload();
@@ -1041,8 +1061,12 @@ _RESUME_WAKE_JS = (
   document.addEventListener('visibilitychange', () => {{
     if (document.visibilityState === 'visible') checkNow();
   }});
-  window.addEventListener('pageshow', (e) => {{ if (e.persisted) checkNow(); }});
-  window.addEventListener('online', checkNow);
+  window.addEventListener('pageshow', (e) => {{
+    if (e.persisted && document.visibilityState === 'visible') checkNow();
+  }});
+  window.addEventListener('online', () => {{
+    if (document.visibilityState === 'visible') checkNow();
+  }});
 }})();
 </script>
 """

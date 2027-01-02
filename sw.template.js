@@ -36,6 +36,7 @@ const OFFLINE_HTML = `<!doctype html>
     <p id="msg">${WAKE_MSG}</p>
     <div class="actions">
       ${WAKE_URL && WAKE_MODE !== 'auto' ? `<a class="btn" href="${WAKE_URL}">Wake VM</a>` : ''}
+      <button id="retry" style="display:none;background:var(--btn-bg);color:var(--btn-fg)" onclick="location.reload()">Retry</button>
       <button id="bypass" onclick="if(window.__agyPoll)clearInterval(window.__agyPoll);this.disabled=true;this.textContent='Opening…';const u=new URL(location.href);u.searchParams.set('no-sw','1');setTimeout(()=>{this.disabled=false;this.textContent='Open anyway';},5000);location.replace(u.toString())">Open anyway</button>
     </div>
   </div>
@@ -44,7 +45,12 @@ const OFFLINE_HTML = `<!doctype html>
     const wakeMode = ${JSON.stringify(WAKE_MODE)};
     const wakeToken = ${JSON.stringify(WAKE_TOKEN)};
     const msgEl = document.getElementById('msg');
-    if (wakeUrl && wakeMode === 'auto') {
+    const retryEl = document.getElementById('retry');
+    const MAX_POLLS = 36;
+    let started = false;
+    function runWake() {
+      if (started || document.visibilityState !== 'visible') return;
+      started = true;
       msgEl.textContent = 'Waking VM…';
       let cachedTok = wakeToken;
       try {
@@ -65,11 +71,18 @@ const OFFLINE_HTML = `<!doctype html>
         : fetch(wakeUrl, { mode: 'no-cors', cache: 'no-store' });
       wakePromise
         .catch(() => {})
-        .finally(() => { msgEl.textContent = 'Waiting for host…'; });
+        .finally(() => { if (window.__agyPoll) msgEl.textContent = 'Waiting for host…'; });
       let checking = false;
       let polls = 0;
       window.__agyPoll = setInterval(() => {
-        if (checking) return;
+        if (document.visibilityState !== 'visible' || checking) return;
+        if (polls >= MAX_POLLS) {
+          clearInterval(window.__agyPoll);
+          window.__agyPoll = null;
+          msgEl.textContent = 'Host did not respond.';
+          if (retryEl) retryEl.style.display = 'inline-flex';
+          return;
+        }
         checking = true;
         polls += 1;
         if (msgEl.textContent.startsWith('Waiting')) msgEl.textContent = 'Waiting for host… (' + polls + ')';
@@ -78,6 +91,10 @@ const OFFLINE_HTML = `<!doctype html>
           else checking = false;
         }).catch(() => { checking = false; });
       }, 2500);
+    }
+    if (wakeUrl && wakeMode === 'auto') {
+      if (document.visibilityState === 'visible') runWake();
+      else document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') runWake(); }, { once: true });
     }
   </script>
 </body>
