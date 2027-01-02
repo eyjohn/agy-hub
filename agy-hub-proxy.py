@@ -938,9 +938,6 @@ HEAD_INJECTION = f"""<meta name="pwa-adapter" content="agy-hub-proxy" />
 <link rel="icon" type="image/png" sizes="512x512" href="/icon-512x512.png?v={_ICON_VERSION}" />
 <link rel="shortcut icon" href="/favicon.ico?v={_ICON_VERSION}" />
 <style>
-  @media (display-mode: window-controls-overlay) {{
-    body {{ padding-top: env(titlebar-area-height, 33px); }}
-  }}
 {_HUE_STYLE}</style>
 """
 
