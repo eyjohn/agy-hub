@@ -36,7 +36,7 @@ const OFFLINE_HTML = `<!doctype html>
     <p id="msg">${WAKE_MSG}</p>
     <div class="actions">
       ${WAKE_URL && WAKE_MODE !== 'auto' ? `<a class="btn" href="${WAKE_URL}">Wake VM</a>` : ''}
-      <button id="bypass" onclick="const u=new URL(location.href);u.searchParams.set('no-sw','1');location.href=u.toString()">Open anyway</button>
+      <button id="bypass" onclick="if(window.__agyPoll)clearInterval(window.__agyPoll);this.disabled=true;this.textContent='Opening…';const u=new URL(location.href);u.searchParams.set('no-sw','1');location.replace(u.toString())">Open anyway</button>
     </div>
   </div>
   <script>
@@ -68,7 +68,7 @@ const OFFLINE_HTML = `<!doctype html>
         .finally(() => { msgEl.textContent = 'Waiting for host…'; });
       let checking = false;
       let polls = 0;
-      setInterval(() => {
+      window.__agyPoll = setInterval(() => {
         if (checking) return;
         checking = true;
         polls += 1;
