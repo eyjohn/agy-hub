@@ -74,7 +74,7 @@ const OFFLINE_HTML = `<!doctype html>
         polls += 1;
         if (msgEl.textContent.startsWith('Waiting')) msgEl.textContent = 'Waiting for host… (' + polls + ')';
         fetch('/', { cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined }).then((r) => {
-          if (r.type === 'opaqueredirect' || (r.ok && r.headers.get('X-Agy-Hub-Proxy') === 'active')) location.reload();
+          if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403 || r.headers.get('cf-access-aud') || (r.ok && r.headers.get('X-Agy-Hub-Proxy') === 'active')) location.reload();
           else checking = false;
         }).catch(() => { checking = false; });
       }, 2500);
@@ -95,7 +95,7 @@ self.addEventListener('fetch', (event) => {
   if (reqUrl.pathname.startsWith('/cdn-cgi/') || reqUrl.searchParams.has('no-sw')) return;
   event.respondWith(
     fetch(event.request, { redirect: 'manual' }).then((res) => {
-      if (res.type === 'opaqueredirect' || (res.ok && res.headers.get('X-Agy-Hub-Proxy') === 'active')) {
+      if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403 || res.headers.get('cf-access-aud') || (res.ok && res.headers.get('X-Agy-Hub-Proxy') === 'active')) {
         return res;
       }
       return new Response(OFFLINE_HTML, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
