@@ -988,7 +988,7 @@ _RESUME_WAKE_JS = (
     const ov = document.createElement('div');
     ov.id = 'agy-resume-overlay';
     ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#0a0a0a;color:#fafafa;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:20px;text-align:center';
-    ov.innerHTML = `<div style="max-width:400px;width:100%;padding:24px"><img src="${{LOGO_URI}}" alt="" style="width:56px;height:56px;margin-bottom:12px" /><div style="font-size:16px;font-weight:600;margin-bottom:8px">${{APP_NAME}}</div><p id="agy-resume-msg" style="margin:0 0 18px;color:#a1a1aa">Waking VM…</p><button id="agy-resume-bypass" style="appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;background:#262626;color:#fafafa">Open anyway</button></div>`;
+    ov.innerHTML = `<div style="max-width:400px;width:100%;padding:24px;text-align:center;box-sizing:border-box"><div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin-bottom:14px"><img src="${{LOGO_URI}}" alt="" style="display:block;width:56px;height:56px;margin:0 auto" /><span style="font-size:16px;font-weight:600;letter-spacing:-.01em">${{APP_NAME}}</span></div><p id="agy-resume-msg" style="margin:0 0 18px;color:#a1a1aa">Waking VM…</p><button id="agy-resume-bypass" style="appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;background:#262626;color:#fafafa">Open anyway</button></div>`;
     document.body.appendChild(ov);
     const btn = document.getElementById('agy-resume-bypass');
     btn.addEventListener('click', () => {{
