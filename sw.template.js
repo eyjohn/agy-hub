@@ -36,7 +36,7 @@ const OFFLINE_HTML = `<!doctype html>
     <p id="msg">${WAKE_MSG}</p>
     <div class="actions">
       ${WAKE_URL && WAKE_MODE !== 'auto' ? `<a class="btn" href="${WAKE_URL}">Wake VM</a>` : ''}
-      <button id="bypass" onclick="if(window.__agyPoll)clearInterval(window.__agyPoll);this.disabled=true;this.textContent='Opening…';const u=new URL(location.href);u.searchParams.set('no-sw','1');location.replace(u.toString())">Open anyway</button>
+      <button id="bypass" onclick="if(window.__agyPoll)clearInterval(window.__agyPoll);this.disabled=true;this.textContent='Opening…';const u=new URL(location.href);u.searchParams.set('no-sw','1');setTimeout(()=>{this.disabled=false;this.textContent='Open anyway';},5000);location.replace(u.toString())">Open anyway</button>
     </div>
   </div>
   <script>

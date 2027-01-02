@@ -954,6 +954,102 @@ _TOKEN_SEED_JS = (
     else ""
 )
 
+_RESUME_WAKE_JS = (
+    f"""<script>
+(() => {{
+  if (new URLSearchParams(location.search).has('no-sw')) return;
+  const WAKE_URL = {_WAKE_URL_JS};
+  const APP_NAME = {_APP_NAME_JS};
+  const LOGO_URI = {_LOGO_URI_JS};
+  let probing = false;
+  let waking = false;
+  let pollTimer = null;
+
+  function isAuthRedirect(r) {{
+    return r.type === 'opaqueredirect' || r.status === 401 || r.status === 403 || !!r.headers.get('cf-access-aud');
+  }}
+
+  function isHealthy(r) {{
+    return r.ok && r.headers.get('X-Agy-Hub-Proxy') === 'active';
+  }}
+
+  async function probe() {{
+    return fetch('/', {{
+      method: 'HEAD',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'manual',
+      signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined,
+    }});
+  }}
+
+  function showWakeOverlay() {{
+    if (document.getElementById('agy-resume-overlay')) return document.getElementById('agy-resume-msg');
+    const ov = document.createElement('div');
+    ov.id = 'agy-resume-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#0a0a0a;color:#fafafa;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:20px;text-align:center';
+    ov.innerHTML = `<div style="max-width:400px;width:100%;padding:24px"><img src="${{LOGO_URI}}" alt="" style="width:56px;height:56px;margin-bottom:12px" /><div style="font-size:16px;font-weight:600;margin-bottom:8px">${{APP_NAME}}</div><p id="agy-resume-msg" style="margin:0 0 18px;color:#a1a1aa">Waking VM…</p><button id="agy-resume-bypass" style="appearance:none;border:0;border-radius:8px;padding:9px 14px;font:500 13px/1 inherit;cursor:pointer;background:#262626;color:#fafafa">Open anyway</button></div>`;
+    document.body.appendChild(ov);
+    const btn = document.getElementById('agy-resume-bypass');
+    btn.addEventListener('click', () => {{
+      if (pollTimer) clearInterval(pollTimer);
+      btn.disabled = true;
+      btn.textContent = 'Opening…';
+      const u = new URL(location.href);
+      u.searchParams.set('no-sw', '1');
+      setTimeout(() => {{ btn.disabled = false; btn.textContent = 'Open anyway'; }}, 5000);
+      location.replace(u.toString());
+    }});
+    return document.getElementById('agy-resume-msg');
+  }}
+
+  function startWake() {{
+    if (waking) return;
+    waking = true;
+    const msgEl = showWakeOverlay();
+    let tok = '';
+    try {{ tok = localStorage.getItem('agy_wake_token') || ''; }} catch (_) {{}}
+    const wakeReq = tok
+      ? fetch(WAKE_URL, {{ method: 'POST', cache: 'no-store', headers: {{ 'Authorization': 'Bearer ' + tok }} }})
+          .then(r => r.json().catch(() => null))
+          .then(d => {{ if (d && d.token) try {{ localStorage.setItem('agy_wake_token', d.token); }} catch (_) {{}} }})
+      : fetch(WAKE_URL, {{ mode: 'no-cors', cache: 'no-store' }});
+    wakeReq.catch(() => {{}}).finally(() => {{ if (msgEl) msgEl.textContent = 'Waiting for host…'; }});
+    let checking = false;
+    let polls = 0;
+    pollTimer = setInterval(() => {{
+      if (checking) return;
+      checking = true;
+      polls += 1;
+      if (msgEl && msgEl.textContent.startsWith('Waiting')) msgEl.textContent = 'Waiting for host… (' + polls + ')';
+      probe().then(r => {{
+        if (isAuthRedirect(r) || isHealthy(r)) location.reload();
+        else checking = false;
+      }}).catch(() => {{ checking = false; }});
+    }}, 2500);
+  }}
+
+  function checkNow() {{
+    if (probing || waking) return;
+    probing = true;
+    probe().then(r => {{
+      if (isAuthRedirect(r)) location.reload();
+      else if (!isHealthy(r)) startWake();
+    }}).catch(() => startWake()).finally(() => {{ probing = false; }});
+  }}
+
+  document.addEventListener('visibilitychange', () => {{
+    if (document.visibilityState === 'visible') checkNow();
+  }});
+  window.addEventListener('pageshow', (e) => {{ if (e.persisted) checkNow(); }});
+  window.addEventListener('online', checkNow);
+}})();
+</script>
+"""
+    if REMOTE_WAKE_URL and REMOTE_WAKE_MODE == "auto"
+    else ""
+)
+
 BODY_INJECTION = f"""<script>
   if ('serviceWorker' in navigator) {{
     window.addEventListener('load', () => {{
@@ -961,7 +1057,7 @@ BODY_INJECTION = f"""<script>
     }});
   }}
 </script>
-"""
+{_RESUME_WAKE_JS}"""
 
 
 async def pipe(reader, writer, *, propagate_eof: bool = True):
